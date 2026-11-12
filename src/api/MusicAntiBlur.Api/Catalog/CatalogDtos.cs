@@ -91,7 +91,9 @@ public sealed record AdminTrackRowDto(
     string? Isrc,
     string Status,
     int ReadyRenditions,
-    int TotalRenditions);
+    int TotalRenditions,
+    DateTimeOffset? CreatedAt = null,
+    DateTimeOffset? UpdatedAt = null);
 
 public sealed record DeletedAlbumDto(
     Guid Id,
@@ -109,3 +111,49 @@ public sealed record DeletedTrackDto(
     AlbumRefDto Album,
     DateTimeOffset DeletedAt,
     DateTimeOffset PurgeAt);
+
+public sealed record AdminArtistListItemDto(
+    Guid Id,
+    string Name,
+    string? CoverUrl,
+    DateTimeOffset? CoverUrlExpiresAt,
+    int AlbumCount,
+    int TrackCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record AdminArtistDetailDto(
+    Guid Id,
+    string Name,
+    string? CoverUrl,
+    DateTimeOffset? CoverUrlExpiresAt,
+    IReadOnlyList<ArtistAlbumItemDto> Albums,
+    int AlbumCount,
+    int TrackCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record AdminAlbumListItemDto(
+    Guid Id,
+    string Title,
+    int? Year,
+    string? CoverUrl,
+    DateTimeOffset? CoverUrlExpiresAt,
+    ArtistRefDto Artist,
+    int TrackCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>Сколько живых дочерних объектов уйдёт в корзину при каскадном удалении.</summary>
+public sealed record DependentsDto(int AlbumCount, int TrackCount);
+
+public sealed record DeletedArtistDto(
+    Guid Id,
+    string Name,
+    int AlbumCount,
+    int TrackCount,
+    DateTimeOffset DeletedAt,
+    DateTimeOffset PurgeAt);
+
+/// <summary>Итог purge: сколько объектов стёрто насовсем.</summary>
+public sealed record PurgeResultDto(int Artists, int Albums, int Tracks);

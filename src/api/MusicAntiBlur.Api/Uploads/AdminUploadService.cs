@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -54,6 +55,7 @@ public sealed class AdminUploadService(
                 CreatedAt = now,
                 UpdatedAt = now
             });
+            db.AuditAdmin("upload.initiate", "track", trackId, $"Started source upload ({size} bytes), generation {generationId:D}.");
             await db.SaveChangesAsync(ct);
             var (partSize, partCount) = UploadValidation.SplitParts(size);
             logger.LogInformation("Catalog upload initiated track {TrackId} generation {GenerationId}.", trackId, generationId);
@@ -163,6 +165,7 @@ public sealed class AdminUploadService(
             Observability.AppMetrics.UploadCompleted("catalog", "uploaded");
             upload.MultipartUploadId = null;
             upload.UpdatedAt = DateTimeOffset.UtcNow;
+            db.AuditAdmin("upload.complete", "track", trackId, $"Completed source upload, generation {generationId:D}.");
             await db.SaveChangesAsync(ct);
             jobs.Enqueue<TranscodeCatalogJob>(j => j.Run(trackId, generationId));
             logger.LogInformation("Catalog upload completed track {TrackId} generation {GenerationId}.", trackId, generationId);
@@ -203,6 +206,7 @@ public sealed class AdminUploadService(
         upload.Status = "cancelled";
         upload.MultipartUploadId = null;
         upload.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("upload.abort", "track", trackId, $"Aborted upload, generation {generationId:D}.");
         await db.SaveChangesAsync(ct);
     }
 
@@ -260,6 +264,7 @@ public sealed class AdminUploadService(
         upload.Status = "uploaded";
         upload.LeaseExpiresAt = null;
         upload.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("track.transcode", "track", trackId, $"Restarted transcoding, generation {upload.GenerationId:D}.");
         await db.SaveChangesAsync(ct);
         jobs.Enqueue<TranscodeCatalogJob>(j => j.Run(trackId, upload.GenerationId));
         return new UploadAcceptedResponse(upload.GenerationId, "uploaded");

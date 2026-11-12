@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using Microsoft.EntityFrameworkCore;
 using MusicAntiBlur.Api.Data;
 using MusicAntiBlur.Api.Data.Entities;
@@ -40,6 +41,7 @@ public sealed class GenreService(AppDbContext db, CatalogService catalog, Popula
 
         var genre = new Genre { Id = Guid.NewGuid(), Name = name, Slug = slug, CreatedAt = DateTimeOffset.UtcNow };
         db.Genres.Add(genre);
+        db.AuditAdmin("genre.create", "genre", genre.Id, $"Created genre \"{genre.Name}\".");
         try
         {
             await db.SaveChangesAsync(ct);
@@ -62,8 +64,10 @@ public sealed class GenreService(AppDbContext db, CatalogService catalog, Popula
             throw Exists();
         }
 
+        var oldName = genre.Name;
         genre.Name = name;
         genre.Slug = slug;
+        db.AuditAdmin("genre.rename", "genre", id, $"Renamed genre \"{oldName}\" to \"{name}\".");
         try
         {
             await db.SaveChangesAsync(ct);
@@ -83,6 +87,7 @@ public sealed class GenreService(AppDbContext db, CatalogService catalog, Popula
         var tracks = await db.TrackGenres.CountAsync(x => x.GenreId == id, ct);
         var albums = await db.AlbumGenres.CountAsync(x => x.GenreId == id, ct);
         db.Genres.Remove(genre);
+        db.AuditAdmin("genre.delete", "genre", id, $"Deleted genre \"{genre.Name}\" (tracks {tracks}, albums {albums}).");
         await db.SaveChangesAsync(ct);
         return new GenreRemovedDto(tracks, albums);
     }
@@ -101,6 +106,7 @@ public sealed class GenreService(AppDbContext db, CatalogService catalog, Popula
         db.AlbumGenres.RemoveRange(current.Where(x => !ids.Contains(x.GenreId)));
         var have = current.Select(x => x.GenreId).ToHashSet();
         db.AlbumGenres.AddRange(ids.Where(g => !have.Contains(g)).Select(g => new AlbumGenre { AlbumId = albumId, GenreId = g }));
+        db.AuditAdmin("album.genres", "album", albumId, $"Set album genres ({ids.Count}).");
         await db.SaveChangesAsync(ct);
         return await GenresOfAlbumAsync(albumId, ct);
     }
@@ -117,6 +123,7 @@ public sealed class GenreService(AppDbContext db, CatalogService catalog, Popula
         db.TrackGenres.RemoveRange(current.Where(x => !ids.Contains(x.GenreId)));
         var have = current.Select(x => x.GenreId).ToHashSet();
         db.TrackGenres.AddRange(ids.Where(g => !have.Contains(g)).Select(g => new TrackGenre { TrackId = trackId, GenreId = g }));
+        db.AuditAdmin("track.genres", "track", trackId, $"Set track genres ({ids.Count}).");
         await db.SaveChangesAsync(ct);
         return await GenresOfTrackAsync(trackId, ct);
     }

@@ -130,7 +130,9 @@ src/mobile/lib/
 ├── catalog/               дом, поиск, история, карточки artist/album/track
 ├── player/                AudioHandler, очередь, мини-плеер, SignalR snapshot, persist
 ├── overrides/             local binding (в т.ч. web no-op), SAF, private multipart, панель на карточке
-├── theme.dart             тёмная тема Vize (токены макета; не расширять «для красоты», см. план §3)
+├── theme.dart             темы Vize dark/light, Inter, VizeTokens (`context.vize`), VizeColors = значения тёмной темы
+├── settings/              ThemeController (Система/Светлая/Тёмная, shared_preferences)
+├── ../assets/fonts/       Inter 400/600/700 + OFL.txt
 ├── widgets.dart           шапка, чипы, поля, таббар, ошибки формы
 ├── validation/            auth + search; те же коды, что API/CHECK
 └── api/api_client.dart    dio, JWT, refresh, X-Device-Id, problem+json
@@ -140,10 +142,14 @@ src/mobile/lib/
 |---|---|
 | Экраны и роуты | [main.dart](../src/mobile/lib/main.dart), [catalog/catalog_screens.dart](../src/mobile/lib/catalog/catalog_screens.dart), [player/](../src/mobile/lib/player/) |
 | Подмена / private upload | [overrides/](../src/mobile/lib/overrides/) |
-| Тема / токены | [theme.dart](../src/mobile/lib/theme.dart) |
+| Тема / токены | [theme.dart](../src/mobile/lib/theme.dart), [settings/theme_controller.dart](../src/mobile/lib/settings/theme_controller.dart) |
 | Общие виджеты | [widgets.dart](../src/mobile/lib/widgets.dart) |
 | HTTP + secure storage | [api_client.dart](../src/mobile/lib/api/api_client.dart) |
 | Валидация полей | [auth_rules.dart](../src/mobile/lib/validation/auth_rules.dart), [catalog_rules.dart](../src/mobile/lib/validation/catalog_rules.dart) |
+
+**Правило: цвета только через тему.** Экраны берут цвета из `Theme.of(context).colorScheme` и `context.vize` (textSecondary, surface, surfaceHighlight, stroke, accentMuted, warning, dangerBg), а не из `VizeColors` и не литералами `Color(...)`. Значения задаются только в `theme.dart`. Тема выбирается `ThemeController` (ключ `theme_mode` в `shared_preferences`, по умолчанию «Система»); переключатель есть в настройках приложения.
+
+**Навигация клиента.** Вкладки (`StatefulShellRoute.indexedStack`, у каждой свой стек и скролл): Главная `/home`, Поиск `/search`, Медиатека `/library` (3 вкладки). Профиль `/profile` не вкладка: открывается поверх через круглую кнопку-аватар (инициалы) слева в шапке Главной, без таб-бара, с кнопкой «Назад» (`/settings` редиректит на него; группы Аккаунт, Воспроизведение, Хранилище, Оформление, «Выйти» с подтверждением; «Мне нравится» в профиле нет, он на Главной и в Медиатеке). Экраны авторизации и 2FA собираются в `AuthScaffold` (форма до 420 по центру). Детальные экраны (`/artist`, `/album`, `/track`, `/playlist`, `/genre`, `/liked`, `/history`, `/devices`, `/security`, `/login-history`) лежат в `ShellRoute` с той же рамкой `AppChrome` ([shell/app_shell.dart](../src/mobile/lib/shell/app_shell.dart)): плавающий мини-плеер над таб-баром остаётся виден, активной подсвечивается последняя вкладка. `VizeScaffold` внутри рамки не рисует свой низ (`ShellMarker`). Вне рамки: `/login`, `/register`, `/2fa`, `/player` (push на корневой навигатор, Hero обложки из мини-плеера), `/s/:type/:id` (deep link, redirect). Хлебные крошки «Исполнитель › Альбом»: [widgets/breadcrumbs.dart](../src/mobile/lib/widgets/breadcrumbs.dart). Цвет обложки для мини-плеера и фона плеера: [player/cover_color.dart](../src/mobile/lib/player/cover_color.dart) (кеш в памяти по URL, контраст с текстом >= 4.5). Вид медиатеки (список/сетка) хранится в `shared_preferences` (`library_view_grid`).
 
 Платформенные обёртки (`android/`, `ios/`, …) — стандартный Flutter; бизнес-логику туда не класть.
 

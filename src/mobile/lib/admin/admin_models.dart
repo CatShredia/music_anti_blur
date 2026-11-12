@@ -8,8 +8,10 @@ class AdminTrackRow {
     required this.totalRenditions,
     this.durationMs,
     this.isrc,
+    this.updatedAt,
   });
 
+  final DateTime? updatedAt;
   final String id;
   final String title;
   final int trackNumber;
@@ -30,6 +32,7 @@ class AdminTrackRow {
         status: json['status'] as String? ?? 'none',
         readyRenditions: (json['readyRenditions'] as num?)?.toInt() ?? 0,
         totalRenditions: (json['totalRenditions'] as num?)?.toInt() ?? 0,
+        updatedAt: json['updatedAt'] == null ? null : DateTime.tryParse(json['updatedAt'] as String),
       );
 }
 

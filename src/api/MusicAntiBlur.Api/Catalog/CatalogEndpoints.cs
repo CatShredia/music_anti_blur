@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,7 @@ public static class CatalogEndpoints
     public static void MapCatalogEndpoints(this WebApplication app)
     {
         var v1 = app.MapGroup("/api/v1").RequireAuthorization();
-        var admin = v1.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole("admin"));
+        var admin = v1.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole("admin")).WithAdminAudit();
 
         v1.MapGet("/artists", async (string? cursor, int? limit, CatalogService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListArtistsAsync(cursor, limit, ct)));
@@ -92,8 +93,46 @@ public static class CatalogEndpoints
         admin.MapPut("/tracks/{id:guid}", async (Guid id, UpsertTrackRequest req, CatalogService svc, CancellationToken ct) =>
             Results.Ok(await svc.UpdateTrackAsync(id, req, ct)));
 
-        admin.MapGet("/albums/{id:guid}/tracks", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
-            Results.Ok(await svc.ListAlbumTracksAsync(id, ct)));
+        admin.MapGet("/albums/{id:guid}/tracks", async (
+            Guid id, string? filter, string? sort, string? dir, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListAlbumTracksAsync(id, filter, sort, dir, ct)));
+
+        admin.MapGet("/artists", async (
+            string? q, string? filter, string? sort, string? dir, string? cursor, int? limit,
+            AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListArtistsAsync(q, filter, sort, dir, cursor, limit, ct)));
+
+        admin.MapGet("/artists/{id:guid}", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetArtistAsync(id, ct)));
+
+        admin.MapGet("/artists/{id:guid}/dependents", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ArtistDependentsAsync(id, ct)));
+
+        admin.MapGet("/albums", async (
+            Guid? artistId, string? q, string? filter, string? sort, string? dir, string? cursor, int? limit,
+            AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListAlbumsAsync(artistId, q, filter, sort, dir, cursor, limit, ct)));
+
+        admin.MapGet("/albums/{id:guid}/dependents", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.AlbumDependentsAsync(id, ct)));
+
+        admin.MapGet("/artists/deleted", async (AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListDeletedArtistsAsync(ct)));
+
+        admin.MapPost("/artists/{id:guid}/restore", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+        {
+            await svc.RestoreArtistAsync(id, ct);
+            return Results.NoContent();
+        });
+
+        admin.MapDelete("/tracks/{id:guid}/purge", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.PurgeTrackAsync(id, ct)));
+
+        admin.MapDelete("/albums/{id:guid}/purge", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.PurgeAlbumAsync(id, ct)));
+
+        admin.MapDelete("/artists/{id:guid}/purge", async (Guid id, AdminCatalogService svc, CancellationToken ct) =>
+            Results.Ok(await svc.PurgeArtistAsync(id, ct)));
 
         admin.MapGet("/tracks/deleted", async (AdminCatalogService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListDeletedTracksAsync(ct)));

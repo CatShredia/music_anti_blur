@@ -143,6 +143,13 @@ public sealed class MaintenanceJobs(Data.AppDbContext db)
         var cutoff = DateTimeOffset.UtcNow.AddDays(-Auth.LoginEventService.RetentionDays);
         return db.LoginEvents.Where(e => e.At < cutoff).ExecuteDeleteAsync();
     }
+
+    /// <summary>Удаляет записи журнала аудита старше срока хранения.</summary>
+    public Task CleanupAdminAudit()
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-Audit.AdminAudit.RetentionDays);
+        return db.AdminAuditEntries.Where(e => e.At < cutoff).ExecuteDeleteAsync();
+    }
 }
 
 public static class RecurringJobSetup
@@ -154,6 +161,7 @@ public static class RecurringJobSetup
         RecurringJob.AddOrUpdate<MaintenanceJobs>("cleanup-auth-tokens", x => x.CleanupExpiredAuthTokens(), "15 * * * *");
         RecurringJob.AddOrUpdate<StorageCleanupJobs>("storage-sweep", x => x.Sweep(), "*/5 * * * *");
         RecurringJob.AddOrUpdate<MaintenanceJobs>("cleanup-login-events", x => x.CleanupLoginEvents(), "30 3 * * *");
+        RecurringJob.AddOrUpdate<MaintenanceJobs>("cleanup-admin-audit", x => x.CleanupAdminAudit(), "50 3 * * *");
         RecurringJob.AddOrUpdate<StorageCleanupJobs>("purge-deleted-tracks", x => x.PurgeDeletedTracks(), "45 3 * * *");
     }
 }

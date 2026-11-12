@@ -8,6 +8,10 @@ public sealed class User
     public DateTimeOffset? EmailVerifiedAt { get; set; }
     public string PasswordHash { get; set; } = "";
     public string Role { get; set; } = "user";
+    /// <summary>Цвет фона аватара-заглушки (hex из <c>AvatarPalette</c>).</summary>
+    public string AvatarColor { get; set; } = "";
+    /// <summary>Ключ объекта загруженного аватара; null — показывается буква на цветном фоне.</summary>
+    public string? AvatarObjectKey { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

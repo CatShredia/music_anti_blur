@@ -37,8 +37,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UserRecoveryCode> UserRecoveryCodes => Set<UserRecoveryCode>();
     public DbSet<LoginEvent> LoginEvents => Set<LoginEvent>();
     public DbSet<UserQuota> UserQuotas => Set<UserQuota>();
+    public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
     public DbSet<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey> DataProtectionKeys =>
         Set<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>();
+
+    /// <summary>Кто выполняет текущую админскую мутацию (ставит фильтр эндпоинтов); попадает в записи аудита.</summary>
+    public Audit.AdminAuditActor? AuditActor { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -60,6 +64,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
             e.Property(x => x.Role).HasDefaultValue("user");
+            e.Property(x => x.AvatarColor).HasMaxLength(7).IsRequired();
             e.HasIndex(x => x.Email).HasDatabaseName("ux_users_email_lower").IsUnique()
                 .HasFilter("email IS NOT NULL");
             e.HasIndex(x => x.Login).HasDatabaseName("ux_users_login_lower").IsUnique()
@@ -145,6 +150,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
             e.Property(x => x.Name).IsRequired();
             e.Property(x => x.SortName).IsRequired();
+            e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             e.HasQueryFilter(x => x.DeletedAt == null);
             e.HasIndex(x => x.DeletedAt).HasDatabaseName("ix_artists_deleted_at")
                 .HasFilter("deleted_at IS NOT NULL");
@@ -162,6 +168,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
             e.Property(x => x.Title).IsRequired();
+            e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             e.HasQueryFilter(x => x.DeletedAt == null);
             e.HasIndex(x => x.DeletedAt).HasDatabaseName("ix_albums_deleted_at")
                 .HasFilter("deleted_at IS NOT NULL");
@@ -588,6 +595,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasKey(x => x.UserId);
             e.HasOne(x => x.User).WithOne().HasForeignKey<UserQuota>(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AdminAuditEntry>(e =>
+        {
+            e.ToTable("admin_audit_entries");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
+            e.Property(x => x.Action).IsRequired();
+            e.Property(x => x.EntityType).IsRequired();
+            e.Property(x => x.Summary).IsRequired().HasMaxLength(AdminAuditEntry.MaxSummaryLength);
+            e.HasIndex(x => x.At).IsDescending().HasDatabaseName("ix_admin_audit_at");
+            e.HasIndex(x => new { x.EntityType, x.EntityId, x.At }).HasDatabaseName("ix_admin_audit_entity");
+            e.HasIndex(x => new { x.AdminUserId, x.At }).HasDatabaseName("ix_admin_audit_admin");
+            e.HasOne(x => x.AdminUser).WithMany().HasForeignKey(x => x.AdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>(e =>

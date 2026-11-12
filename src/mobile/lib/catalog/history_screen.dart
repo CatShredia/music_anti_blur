@@ -85,7 +85,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return VizeScaffold(
-      tabIndex: 2,
       header: const VizeHeader(title: 'История'),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -95,7 +94,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                      Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 16),
                       VizePrimaryButton(label: 'Повторить', onPressed: () => _load(reset: true)),
                     ],
@@ -106,10 +105,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   child: _items.isEmpty
                       ? ListView(
                           padding: const EdgeInsets.all(20),
-                          children: const [
+                          children: [
                             Text(
                               'Пока пусто. История появится после прослушивания.',
-                              style: TextStyle(color: VizeColors.accentMuted),
+                              style: TextStyle(color: context.vize.accentMuted),
                             ),
                           ],
                         )

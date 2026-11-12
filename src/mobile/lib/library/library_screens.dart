@@ -1,9 +1,12 @@
+import '../widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
 import '../catalog/catalog_models.dart';
+import '../catalog/home_widgets.dart';
 import '../player/player_controller.dart';
 import '../player/player_nav.dart';
 import '../theme.dart';
@@ -33,16 +36,16 @@ class PlaylistCollage extends StatelessWidget {
   final double radius;
   final IconData icon;
 
-  Widget _image(String url) => Image.network(
+  Widget _image(BuildContext context, String url) => Image.network(
         url,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _placeholder(),
+        errorBuilder: (_, _, _) => _placeholder(context),
       );
 
-  Widget _placeholder() => Container(
-        color: VizeColors.surface,
+  Widget _placeholder(BuildContext context) => Container(
+        color: context.vize.surface,
         alignment: Alignment.center,
-        child: Icon(icon, color: VizeColors.accentMuted, size: size * 0.42),
+        child: Icon(icon, color: context.vize.accentMuted, size: size * 0.42),
       );
 
   @override
@@ -50,15 +53,15 @@ class PlaylistCollage extends StatelessWidget {
     final shown = collageUrls(urls);
     final Widget content;
     if (shown.isEmpty) {
-      content = _placeholder();
+      content = _placeholder(context);
     } else if (shown.length == 1) {
-      content = _image(shown.first);
+      content = _image(context, shown.first);
     } else {
       content = GridView.count(
         crossAxisCount: 2,
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
-        children: [for (var i = 0; i < 4; i++) _image(shown[i % shown.length])],
+        children: [for (var i = 0; i < 4; i++) _image(context, shown[i % shown.length])],
       );
     }
     return ClipRRect(
@@ -193,7 +196,7 @@ class _PlaylistDialogState extends State<_PlaylistDialog> {
               value: _public,
               onChanged: _busy ? null : (v) => setState(() => _public = v),
             ),
-            if (_error != null) Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+            if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
         ),
       ),
@@ -231,7 +234,7 @@ Future<void> showAddToPlaylistSheet(BuildContext context, ApiClient api, List<St
   final result = await showModalBottomSheet<AddedTracks?>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: VizeColors.bgElevated,
+    backgroundColor: context.vize.bgElevated,
     builder: (_) => _AddToPlaylistSheet(api: api, trackIds: trackIds),
   );
   if (result != null) {
@@ -317,14 +320,14 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.add, color: VizeColors.accent),
+              leading: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
               title: const Text('Новый плейлист'),
               onTap: _busy ? null : _create,
             ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
               ),
             if (playlists == null && _error == null)
               const Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())
@@ -335,7 +338,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                   children: [
                     for (final p in playlists)
                       ListTile(
-                        leading: const Icon(Icons.queue_music, color: VizeColors.accentMuted),
+                        leading: Icon(Icons.queue_music, color: context.vize.accentMuted),
                         title: Text(p.title),
                         subtitle: Text(p.id == _lastPlaylistId ? 'Последний · ${p.trackCount}' : '${p.trackCount} треков'),
                         onTap: _busy ? null : () => _add(p.id),
@@ -422,7 +425,10 @@ class _LinkDialogState extends State<_LinkDialog> {
 class _LibraryScreenState extends State<LibraryScreen> {
   static const _filters = {'all': 'Всё', 'playlists': 'Плейлисты', 'albums': 'Альбомы'};
 
+  static const gridPrefKey = 'library_view_grid';
+
   String _filter = 'all';
+  bool _grid = false;
   List<LibraryItem> _items = const [];
   String? _next;
   String? _error;
@@ -432,7 +438,58 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
+    _loadViewMode();
     _load();
+  }
+
+  Future<void> _loadViewMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final grid = prefs.getBool(gridPrefKey) ?? false;
+      if (mounted && grid != _grid) {
+        setState(() => _grid = grid);
+      }
+    } catch (_) {
+      // Без хранилища остаётся список.
+    }
+  }
+
+  Future<void> _toggleViewMode() async {
+    setState(() => _grid = !_grid);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(gridPrefKey, _grid);
+    } catch (_) {}
+  }
+
+  Widget _gridTile(LibraryItem item) {
+    return InkWell(
+      onTap: () async {
+        await context.push(item.route);
+        if (mounted) {
+          await _load();
+        }
+      },
+      borderRadius: BorderRadius.circular(VizeRadii.card),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => PlaylistCollage(
+                urls: item.coverUrls,
+                size: box.maxWidth,
+                radius: VizeRadii.card,
+                icon: item.isAlbum ? Icons.album_outlined : (item.isLiked ? Icons.favorite : Icons.queue_music),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(item.title, style: Theme.of(context).textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(item.caption, style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -567,7 +624,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 itemBuilder: (_) => const [PopupMenuItem(value: 'remove', child: Text('Убрать из библиотеки'))],
               )
             else
-              const Icon(Icons.chevron_right, color: VizeColors.accentMuted),
+              Icon(Icons.chevron_right, color: context.vize.accentMuted),
           ],
         ),
       ),
@@ -577,22 +634,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     return VizeScaffold(
-      tabIndex: 4,
+      tabIndex: 2,
       header: VizeHeader(
-        title: 'Библиотека',
+        title: 'Медиатека',
         showBack: false,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
+              tooltip: _grid ? 'Показать списком' : 'Показать сеткой',
+              onPressed: _toggleViewMode,
+              icon: Icon(_grid ? Icons.view_list_outlined : Icons.grid_view_outlined, color: context.vize.textSecondary),
+            ),
+            IconButton(
               tooltip: 'Открыть по ссылке',
               onPressed: _openLink,
-              icon: const Icon(Icons.link, color: VizeColors.accentMuted),
+              icon: Icon(Icons.link, color: context.vize.accentMuted),
             ),
             IconButton(
               tooltip: 'Новый плейлист',
               onPressed: _create,
-              icon: const Icon(Icons.add, color: VizeColors.accent),
+              icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
             ),
           ],
         ),
@@ -627,7 +689,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                             const SizedBox(height: 16),
                             VizePrimaryButton(label: 'Повторить', onPressed: _load),
                           ],
@@ -639,14 +701,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                           children: [
                             if (_items.isEmpty)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.only(top: 24),
                                 child: Text(
                                   'Пока пусто. Создайте плейлист или добавьте альбом из каталога.',
-                                  style: TextStyle(color: VizeColors.accentMuted),
+                                  style: TextStyle(color: context.vize.accentMuted),
                                 ),
                               ),
-                            for (final item in _items) _tile(item),
+                            if (_grid)
+                              GridView.count(
+                                key: const Key('library-grid'),
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 16,
+                                crossAxisSpacing: 12,
+                                childAspectRatio: 0.82,
+                                children: [for (final item in _items) _gridTile(item)],
+                              )
+                            else
+                              for (final item in _items) _tile(item),
                             if (_next != null)
                               TextButton(
                                 onPressed: _more ? null : _loadMore,
@@ -891,22 +965,39 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Center(child: PlaylistCollage(urls: playlist.coverUrls, size: 160, radius: 16)),
+        Center(child: PlaylistCollage(urls: playlist.coverUrls, size: 200, radius: VizeRadii.card)),
         const SizedBox(height: 16),
+        Text(playlist.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.displaySmall),
+        const SizedBox(height: 4),
         if (playlist.description != null && playlist.description!.isNotEmpty) ...[
-          Text(playlist.description!, style: const TextStyle(color: VizeColors.accentMuted)),
+          Text(playlist.description!, style: TextStyle(color: context.vize.accentMuted)),
           const SizedBox(height: 8),
         ],
-        Text(
-          [
-            if (!owner && playlist.ownerName != null) playlist.ownerName!,
-            '${_tracks.length} треков',
-            if (owner) (playlist.isPublic ? 'публичный' : 'приватный'),
-          ].join(' · '),
-          style: Theme.of(context).textTheme.bodySmall,
+        Row(
+          children: [
+            if (!owner && playlist.ownerName != null) ...[
+              UserAvatar(name: playlist.ownerName, avatarUrl: playlist.ownerAvatarUrl, color: playlist.ownerAvatarColor, size: 20),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Text(
+                [
+                  if (!owner && playlist.ownerName != null) playlist.ownerName!,
+                  '${_tracks.length} треков',
+                  if (owner) (playlist.isPublic ? 'публичный' : 'приватный'),
+                ].join(' · '),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
-        VizePrimaryButton(label: 'Играть', busy: _busy, onPressed: _tracks.isEmpty ? null : _playAll),
+        Row(
+          children: [
+            const Spacer(),
+            PlayCircleButton(busy: _busy, onPressed: _tracks.isEmpty ? null : _playAll),
+          ],
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -938,53 +1029,39 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
         if (_tracks.isEmpty)
           Text(
             owner ? 'Пока пусто. Добавьте треки из карточки трека, альбома или очереди.' : 'В плейлисте пока нет треков.',
-            style: const TextStyle(color: VizeColors.accentMuted),
+            style: TextStyle(color: context.vize.accentMuted),
           ),
       ],
     );
   }
 
   Widget _trackTile(LikedPlaylistTrack track, {required bool owner, int? index}) {
-    return Padding(
+    return TrackRow(
       key: ValueKey(track.id),
-      padding: const EdgeInsets.only(bottom: 10),
-      child: VizeCard(
-        onTap: () => context.push('/track/${track.id}'),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(track.title, style: Theme.of(context).textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${track.artistName} · ${formatDuration(track.durationMs)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            if (owner) ...[
-              IconButton(
-                tooltip: 'Убрать из плейлиста',
-                onPressed: () => _remove(track),
-                icon: const Icon(Icons.remove_circle_outline, color: VizeColors.accentMuted),
-              ),
-              if (index != null)
-                ReorderableDragStartListener(
-                  index: index,
-                  child: const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Icon(Icons.drag_handle, color: VizeColors.accentMuted),
-                  ),
+      showCover: false,
+      title: track.title,
+      subtitle: '${track.artistName} · ${formatDuration(track.durationMs)}',
+      onTap: () => context.push('/track/${track.id}'),
+      trailing: owner
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Убрать из плейлиста',
+                  onPressed: () => _remove(track),
+                  icon: Icon(Icons.remove_circle_outline, color: context.vize.textSecondary),
                 ),
-            ],
-          ],
-        ),
-      ),
+                if (index != null)
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(Icons.drag_handle, color: context.vize.textSecondary),
+                    ),
+                  ),
+              ],
+            )
+          : null,
     );
   }
 
@@ -1015,7 +1092,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(_error ?? 'Не найдено', style: const TextStyle(color: VizeColors.danger)),
+                      Text(_error ?? 'Не найдено', style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 16),
                       if (_notFound)
                         VizePrimaryButton(

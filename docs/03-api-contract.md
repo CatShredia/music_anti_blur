@@ -83,6 +83,9 @@ Idempotency records хранятся в PostgreSQL (`idempotency_records`). Тр
 
 - `POST /auth/logout` → revoke family, `204`.
 - `POST /auth/logout-all` → revoke всех refresh пользователя, `204`.
+- `GET /me` → `{ id, login, email, role, emailVerifiedAt, avatarUrl, avatarColor }`. `avatarColor` — hex из палитры сервера (всегда есть), `avatarUrl` — presign/CDN (TTL 1 час) или `null`. Буква аватара-заглушки — первая буква `login`, при его отсутствии `email`. Те же `avatarUrl`/`avatarColor` приходят в `user` ответов `/auth/*`.
+- `PUT /me/avatar` (multipart, поле `file`) → обновлённый `user`. Тот же контроль, что у обложки: jpeg/png по сигнатуре, до 5 МБ; иначе `400` с `errors.file`. Каждая загрузка пишет новый ключ, прежний объект ставится в `object_deletions`.
+- `DELETE /me/avatar` → обновлённый `user` (`avatarUrl: null`), объект ставится в `object_deletions`. Повтор безопасен.
 - `GET /me/devices` → активные сессии: `[{ deviceId, lastSeenAt, current }]`. `current` — устройство из заголовка `X-Device-Id`.
 - `DELETE /me/devices/{deviceId}` → `204`, гасит все живые refresh этого устройства и после commit шлёт SignalR `AccessRevoked` `{ "deviceId" }` в группу пользователя. Клиент с этим `deviceId` сбрасывает локальную сессию и уходит на вход. Чужой или уже погашенный id → `404`. Если клиент не подключён к хабу, access-токен доживает до своего срока; refresh уже не действует.
 - `POST /auth/forgot-password { email }` → всегда одинаковый `200`; письмо только verified email.
@@ -148,7 +151,7 @@ Idempotency records хранятся в PostgreSQL (`idempotency_records`). Тр
 
 - `POST /me/playlists` `{ title, description?, isPublic? }` → `201`. `title` 1..200, `description` до 500; лимит `Library__MaxPlaylists` (100) → `409 limit_reached`.
 - `PUT /me/playlists/{id}` `{ title?, description?, isPublic? }` (пустое `description` очищает). `DELETE /me/playlists/{id}` → `204`. Для liked обе операции и правка состава → `409 system_playlist`.
-- `GET /me/playlists/{id}?cursor=&limit=` → свой плейлист (liked тоже): метаданные, `trackCount`, `coverUrls` (до 4 обложек для коллажа), треки по `position`. `GET /playlists/{id}` → то же для чужого публичного (`isOwner=false`, `ownerName`, `inLibrary`); приватный, чужой и несуществующий — одинаковый `404`.
+- `GET /me/playlists/{id}?cursor=&limit=` → свой плейлист (liked тоже): метаданные, `trackCount`, `coverUrls` (до 4 обложек для коллажа), треки по `position`. `GET /playlists/{id}` → то же для чужого публичного (`isOwner=false`, `ownerName`, `ownerAvatarUrl`, `ownerAvatarColor`, `inLibrary`); приватный, чужой и несуществующий — одинаковый `404`.
 - `POST /me/playlists/{id}/tracks` `{ trackIds[], position? }` → `{ added, trackCount }`. Повторное добавление идемпотентно (`added` без дублей), `position` вставляет в позицию, лимит `Library__MaxTracksPerPlaylist` (1000) → `409 limit_reached`, неизвестный/удалённый трек → `404`.
 - `DELETE /me/playlists/{id}/tracks/{trackId}` → `204`.
 - `PUT /me/playlists/{id}/tracks/order` `{ trackIds[] }` — полный порядок видимых треков; набор не совпал с текущим (кто-то изменил плейлист) → `409 order_mismatch`, клиент перечитывает.
@@ -156,7 +159,7 @@ Idempotency records хранятся в PostgreSQL (`idempotency_records`). Тр
 
 Библиотека пользователя (`/me/library`):
 
-- `GET /me/library?type=all|playlists|albums&cursor=&limit=` → плитки `{ type: playlist|album, id, title, subtitle, kind: liked|user|saved|album, isOwn, ownerName, trackCount, coverUrls[], sortAt }`. Первым всегда liked, затем по убыванию даты (`updatedAt` для своих, `addedAt` для сохранённого). Чужие плейлисты, ставшие приватными или удалённые, не попадают в ответ. `cursor` — смещение в упорядоченном списке.
+- `GET /me/library?type=all|playlists|albums&cursor=&limit=` → плитки `{ type: playlist|album, id, title, subtitle, kind: liked|user|saved|album, isOwn, ownerName, trackCount, coverUrls[], sortAt, ownerAvatarUrl, ownerAvatarColor }`. Первым всегда liked, затем по убыванию даты (`updatedAt` для своих, `addedAt` для сохранённого). Чужие плейлисты, ставшие приватными или удалённые, не попадают в ответ. `cursor` — смещение в упорядоченном списке.
 - `PUT|DELETE /me/library/playlists/{id}` — сохранить/убрать чужой публичный плейлист (ссылка, не копия). Приватный или несуществующий → `404`, свой → `409 own_playlist`. Операции идемпотентны.
 - `PUT|DELETE /me/library/albums/{id}`, `GET /me/library/albums/{id}` → `{ inLibrary }`.
 
@@ -199,6 +202,49 @@ Admin metadata (роль `admin`, использует seed/upload-скрипт�
 - С `?cascade=true` живые треки уходят в корзину (общий `deletedAt`), а альбомы и исполнитель, у которых есть треки, скрываются (`deleted_at`); пустые альбомы стираются. Скрытые объекты не видны ни в каталоге, ни в поиске.
 - `GET /admin/albums/deleted` — скрытые альбомы (до 200): `id`, `title`, `artist`, `trackCount` (треки, удалённые вместе с альбомом), `deletedAt`, `purgeAt`.
 - `POST /admin/albums/{id}/restore` → `204`: возвращает альбом, его исполнителя и треки, удалённые вместе с ним. `409 restore_conflict`, если номер трека или ISRC уже заняты; `404`, если альбома нет в корзине. Восстановление трека из корзины тоже возвращает его скрытые альбом и исполнителя.
+
+Админские списки, корзина, purge, статистика, пользователи и журнал (спринт 12.1). Все пути под `/api/v1/admin`, роль `admin`.
+
+**Списки с счётчиками, фильтром и сортировкой.**
+
+- `GET /admin/artists?q=&filter=&sort=&dir=&cursor=&limit=` → `{ items[], nextCursor }`. Элемент: `id`, `name`, `coverUrl`, `coverUrlExpiresAt`, `albumCount`, `trackCount` (живые), `createdAt`, `updatedAt`.
+- `GET /admin/artists/{id}` → как публичная карточка (`id`, `name`, `coverUrl`, `coverUrlExpiresAt`, `albums[]`) плюс `albumCount`, `trackCount`, `createdAt`, `updatedAt`.
+- `GET /admin/albums?artistId=&q=&filter=&sort=&dir=&cursor=&limit=` → `{ items[], nextCursor }`. Элемент: `id`, `title`, `year`, `coverUrl`, `coverUrlExpiresAt`, `artist {id, name}`, `trackCount`, `createdAt`, `updatedAt`.
+- `GET /admin/albums/{id}/tracks?filter=&sort=&dir=` → массив (как раньше), у строки добавились `createdAt` и `updatedAt`. Без `sort` порядок прежний, по `trackNumber`.
+- `filter`: `no_source` (у трека нет ни одной не отменённой загрузки; у альбома и исполнителя: есть такой трек), `failed` (последняя загрузка упала или у неё есть упавшая рендиция), `no_cover` (у альбома нет обложки; у исполнителя нет ни одного альбома с обложкой), `no_genre` (нет жанров; у исполнителя нет жанров ни у одного альбома). Один фильтр за раз.
+- `sort`: `name` (по умолчанию; `sortName` исполнителя, название альбома и трека), `created`, `updated`. `dir`: `asc` | `desc`; по умолчанию `asc` для `name` и `desc` для дат. Неизвестные значения дают `400 validation_failed` (`filter`, `sort`, `dir` = `invalid`).
+- `q` ищет подстроку в имени/названии без учёта регистра. `cursor` непрозрачный (смещение), `limit` 1..100.
+
+**Зависимости и каскад.**
+
+- `GET /admin/artists/{id}/dependents` и `GET /admin/albums/{id}/dependents` → `{ albumCount, trackCount }`: сколько живых объектов уйдёт в корзину при `?cascade=true` (для альбома `albumCount` всегда 0). `404`, если объекта нет.
+- `POST /admin/artists/{id}/restore` → `204`: возвращает исполнителя и всё, что было удалено вместе с ним (альбомы и треки с тем же `deletedAt`). Ранее отдельно удалённые треки и альбомы остаются в корзине. `409 restore_conflict` (`isrc` = `taken`); `404`, если исполнителя нет в корзине.
+- `GET /admin/artists/deleted` — корзина исполнителей (до 200): `id`, `name`, `albumCount`, `trackCount` (удалённые вместе с ним), `deletedAt`, `purgeAt`.
+
+**Purge (необратимо).** Только для объектов из корзины, иначе `409 not_deleted`; нет объекта — `404`. Файлы исходников, рендиций и обложки ставятся в очередь `object_deletions` в той же транзакции.
+
+- `DELETE /admin/tracks/{id}/purge`, `DELETE /admin/albums/{id}/purge` (с его треками), `DELETE /admin/artists/{id}/purge` (с альбомами и треками) → `200 { artists, albums, tracks }` — сколько строк стёрто. Скрытые альбом и исполнитель, у которых после purge трека не осталось содержимого, стираются вместе с ним.
+
+**Статистика.** `GET /admin/stats` →
+
+```json
+{
+  "attention": {
+    "tracksWithoutSource": 0, "tracksFailed": 0,
+    "renditionsFailed": 0, "renditionsStuck": 0,
+    "albumsWithoutCover": 0, "albumsWithoutGenre": 0,
+    "trashPurgeSoon": 0
+  },
+  "totals": { "artists": 0, "albums": 0, "tracks": 0, "trash": 0 },
+  "users": { "total": 0, "active30d": 0, "withPrivateUploads": 0, "nearQuota": 0 }
+}
+```
+
+`renditionsStuck` — `pending`/`processing` дольше 30 минут; `trashPurgeSoon` — объекты корзины (треки, альбомы, исполнители), которые будут стёрты в ближайшие 7 дней; `active30d` — пользователи с успешным входом за 30 дней; `nearQuota` — пользователи, занявшие 90% и более лимита по объёму или числу файлов.
+
+**Пользователи.** `GET /admin/users?q=&cursor=&limit=` → `{ items[], nextCursor }`, сортировка по email/логину. `q` — подстрока email или логина. Элемент: `id`, `login`, `email`, `role`, `createdAt`, `lastLoginAt` (последний успешный вход или `null`), `quota {usedBytes, maxBytes, usedFiles, maxFiles}`, `quotaOverridden`, `avatarUrl`, `avatarColor`. Квота меняется через `PUT /admin/users/{userId}/quota`.
+
+**Журнал аудита.** `GET /admin/audit?entityType=&entityId=&adminId=&cursor=&limit=` → `{ items[], nextCursor }`, от новых к старым, `limit` 1..200 (по умолчанию 50). Элемент: `id`, `at`, `adminUserId`, `adminName` (логин или email; `null`, если админ удалён), `action`, `entityType`, `entityId`, `summary`, `requestId`, `adminAvatarUrl`, `adminAvatarColor`. Пишутся все мутации админа: `artist|album|track.create|update|delete|restore|purge`, `album.cover`, `album.genres`, `track.genres`, `genre.create|rename|delete`, `upload.initiate|complete|abort`, `track.transcode`, `quota.set`. `entityType`: `artist`, `album`, `track`, `genre`, `user`.
 
 CORS для браузерного клиента: в Development открыт loopback; в остальных режимах — только origin из `Cors__AllowedOrigins` (через запятую).
 

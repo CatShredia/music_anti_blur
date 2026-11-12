@@ -9,7 +9,8 @@ using MusicAntiBlur.Api.Http;
 namespace MusicAntiBlur.Api.Library;
 
 /// <summary>Библиотека пользователя: свои и сохранённые плейлисты, сохранённые альбомы.</summary>
-public sealed class SavedLibraryService(AppDbContext db, LibraryService library, CatalogService catalog)
+public sealed class SavedLibraryService(
+    AppDbContext db, LibraryService library, CatalogService catalog, Auth.AvatarService? avatars = null)
 {
     public const string TypeAll = "all";
     public const string TypePlaylists = "playlists";
@@ -130,12 +131,15 @@ public sealed class SavedLibraryService(AppDbContext db, LibraryService library,
                     s.PlaylistId,
                     s.Playlist.Title,
                     Owner = s.Playlist.User.Login ?? s.Playlist.User.Email,
+                    OwnerAvatarKey = s.Playlist.User.AvatarObjectKey,
+                    OwnerAvatarColor = s.Playlist.User.AvatarColor,
                     s.AddedAt
                 })
                 .ToListAsync(ct);
             entries.AddRange(saved.Select(s => new Entry(
                 "playlist", s.PlaylistId, s.Title, "saved", false, s.AddedAt, false,
-                OwnerName: PlaylistService.OwnerDisplayName(s.Owner))));
+                OwnerName: PlaylistService.OwnerDisplayName(s.Owner),
+                OwnerAvatarKey: s.OwnerAvatarKey, OwnerAvatarColor: s.OwnerAvatarColor)));
         }
 
         if (kind is TypeAll or TypeAlbums)
@@ -171,7 +175,9 @@ public sealed class SavedLibraryService(AppDbContext db, LibraryService library,
         DateTimeOffset SortAt,
         bool Pinned,
         string? OwnerName = null,
-        string? Subtitle = null);
+        string? Subtitle = null,
+        string? OwnerAvatarKey = null,
+        string? OwnerAvatarColor = null);
 
     /// <summary>«Мне нравится» всегда первый, остальное по убыванию даты, затем по id.</summary>
     public static List<Entry> Order(IEnumerable<Entry> entries) =>
@@ -207,7 +213,8 @@ public sealed class SavedLibraryService(AppDbContext db, LibraryService library,
             .CountAsync(x => x.PlaylistId == e.Id && db.Tracks.Any(t => t.Id == x.TrackId), ct);
         return new LibraryItemDto(
             e.Type, e.Id, e.Title, null, e.Kind, e.IsOwn, e.OwnerName, count,
-            PlaylistService.CollageFromKeys(keys, catalog), e.SortAt);
+            PlaylistService.CollageFromKeys(keys, catalog), e.SortAt,
+            avatars?.Url(e.OwnerAvatarKey), e.OwnerAvatarColor);
     }
 
     private async Task SaveIgnoringDuplicateAsync(CancellationToken ct)

@@ -452,6 +452,8 @@ flowchart TB
 | `email_verified_at` | `timestamptz` | да | NULL до подтверждения |
 | `password_hash` | `text` | нет | ASP.NET `PasswordHasher` |
 | `role` | `text` | нет | `user` / `admin`, default `user` |
+| `avatar_color` | `varchar(7)` | нет | hex фона аватара-заглушки, случайный из фиксированной палитры (10 цветов, контраст с белой буквой >= 4.5); задаётся при регистрации/сидере, миграция `UserAvatar` заполнила существующих случайным |
+| `avatar_object_key` | `text` | да | ключ загруженного аватара в бакете; NULL — показывается первая буква ника на фоне `avatar_color` |
 | `created_at` | `timestamptz` | нет | |
 | `updated_at` | `timestamptz` | нет | |
 
@@ -565,8 +567,10 @@ CHECK (preferred_quality IN ('auto', 'aac_128', 'aac_256', 'src'))
 | `name` | `text` | нет | отображаемое имя |
 | `sort_name` | `text` | нет | для сортировки; часто `lower(name)` |
 | `created_at` | `timestamptz` | нет | |
+| `updated_at` | `timestamptz` | нет | DEFAULT `now()`; меняется при правке, удалении и восстановлении |
+| `deleted_at` | `timestamptz` | да | мягкое удаление каскадом из админки |
 
-Индексы: `GIN (name gin_trgm_ops)`, btree `(sort_name)`.  
+Индексы: `GIN (name gin_trgm_ops)`, btree `(sort_name)`, partial `(deleted_at) WHERE deleted_at IS NOT NULL`.  
 Дубли имён в MVP разрешены (нет merge артистов).
 
 ---
@@ -581,6 +585,8 @@ CHECK (preferred_quality IN ('auto', 'aac_128', 'aac_256', 'src'))
 | `year` | `int` | да | 1000..9999 |
 | `cover_object_key` | `text` | да | ключ обложки в бакете, не URL |
 | `created_at` | `timestamptz` | нет | |
+| `updated_at` | `timestamptz` | нет | DEFAULT `now()`; меняется при правке, обложке, удалении и восстановлении |
+| `deleted_at` | `timestamptz` | да | мягкое удаление каскадом из админки |
 
 Индексы: `(artist_id)`, `GIN (title gin_trgm_ops)`.
 
@@ -934,7 +940,24 @@ UNIQUE `(user_id, code_hash)`. Перевыпуск удаляет все код
 | `max_files` | `int` | да | ≥ 0; null — `Storage__PrivateQuotaFiles` |
 | `updated_at` | `timestamptz` | нет | |
 
-### 7.22. `data_protection_keys`
+### 7.22. `admin_audit_entries`
+
+Журнал аудита: одна строка на мутацию админа, пишется тем же `SaveChanges`, что и сама мутация.
+
+| Колонка | Тип | Null | Описание |
+|---|---|---|---|
+| `id` | `uuid` | нет | PK, DEFAULT `gen_random_uuid()` |
+| `at` | `timestamptz` | нет | время записи |
+| `admin_user_id` | `uuid` | да | FK → users **ON DELETE SET NULL** |
+| `action` | `text` | нет | например `artist.delete`, `quota.set` |
+| `entity_type` | `text` | нет | `artist` \| `album` \| `track` \| `genre` \| `user` |
+| `entity_id` | `uuid` | да | |
+| `summary` | `varchar(500)` | нет | человекочитаемое описание, обрезается до 500 |
+| `request_id` | `text` | да | `X-Request-Id` запроса |
+
+Индексы: `(at DESC)` `ix_admin_audit_at`, `(entity_type, entity_id, at)` `ix_admin_audit_entity`, `(admin_user_id, at)` `ix_admin_audit_admin`. Hangfire `cleanup-admin-audit` ежедневно удаляет записи старше 365 дней.
+
+### 7.23. `data_protection_keys`
 
 Таблица пакета `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (`id`, `friendly_name`, `xml`). Потеря ключей = потеря всех секретов TOTP: бэкапить вместе с БД, не чистить вручную.
 
@@ -981,6 +1004,7 @@ flowchart TD
 | Исходник каталога | `tracks/{trackId}/generations/{generationId}/source` |
 | Каталог AAC | `tracks/{trackId}/generations/{generationId}/aac_128.m4a` |
 | Обложка | `catalog/covers/{albumId}` |
+| Аватар пользователя | `users/{userId}/avatar/{versionId}` (новый ключ на каждую загрузку; старый уходит в `object_deletions`) |
 | Исходник private | `users/{userId}/overrides/{trackId}/generations/{generationId}/source` |
 | Private AAC | `users/{userId}/overrides/{trackId}/generations/{generationId}/aac_256.m4a` |
 

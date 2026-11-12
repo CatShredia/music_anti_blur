@@ -8,6 +8,7 @@ public sealed class Album
     public int? Year { get; set; }
     public string? CoverObjectKey { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
     /// <summary>Мягкое удаление (каскад из админки); null — альбом активен.</summary>
     public DateTimeOffset? DeletedAt { get; set; }
 

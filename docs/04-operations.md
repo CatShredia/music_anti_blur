@@ -85,6 +85,13 @@ Sweeper каждые 5 минут:
 - `done` outbox хранится 30 дней, затем удаляется housekeeping.
 - Daily reconciler сравнивает DB generations/outbox с разрешёнными bucket prefixes и ставит каждый orphan object отдельной строкой на удаление после safety window 24 часа.
 - Bucket lifecycle abort incomplete multipart через 24 часа; temp/inactive generations удаляются только после outbox/reconciliation.
+- Ручной purge из корзины (`DELETE /admin/{tracks|albums|artists}/{id}/purge`) идёт тем же путём: ключи исходников, рендиций и обложки попадают в `object_deletions` в одной транзакции со стиранием строк, S3 чистит `storage-sweep`.
+
+### 4.4. Журнал аудита админа
+
+- Таблица `admin_audit_entries` (см. `docs/02`, §7.22). Запись добавляется в контекст БД и уходит тем же `SaveChanges`, что и мутация (каталог, жанры, загрузки, перекодирование, квоты, restore, purge); при отказе мутации записи нет.
+- Автор и `RequestId` берутся из JWT и заголовка запроса фильтром группы `/admin`.
+- Хранение 365 дней: Hangfire-задача `cleanup-admin-audit` (ежедневно в 03:50 UTC). `adminName` после удаления пользователя пустеет, сами записи остаются (`SET NULL`).
 
 ---
 

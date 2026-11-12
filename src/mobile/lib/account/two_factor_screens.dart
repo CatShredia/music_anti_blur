@@ -10,18 +10,23 @@ import '../library/deep_link.dart';
 import '../player/player_controller.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'auth_layout.dart';
 import 'security_models.dart';
 
 String _methodTitle(String method) => switch (method) {
-      'totp' => 'Приложение',
-      'email' => 'Почта',
-      'recovery' => 'Резервный код',
-      _ => method,
-    };
+  'totp' => 'Приложение',
+  'email' => 'Почта',
+  'recovery' => 'Резервный код',
+  _ => method,
+};
 
 /// Second step of sign-in.
 class TwoFactorLoginScreen extends StatefulWidget {
-  const TwoFactorLoginScreen({super.key, required this.api, required this.challenge});
+  const TwoFactorLoginScreen({
+    super.key,
+    required this.api,
+    required this.challenge,
+  });
 
   final ApiClient api;
   final TwoFactorChallenge challenge;
@@ -68,7 +73,9 @@ class _TwoFactorLoginScreenState extends State<TwoFactorLoginScreen> {
   Future<void> _submit() async {
     final code = _code.text.trim();
     if (code.isEmpty) {
-      setState(() => _feedback = const FormFeedback(fields: {'code': 'Введите код'}));
+      setState(
+        () => _feedback = const FormFeedback(fields: {'code': 'Введите код'}),
+      );
       return;
     }
     setState(() {
@@ -109,63 +116,67 @@ class _TwoFactorLoginScreenState extends State<TwoFactorLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final methods = widget.challenge.methods;
-    return VizeScaffold(
-      showMiniPlayer: false,
-      header: const VizeHeader(title: 'Подтверждение входа', showBack: true),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        children: [
-          if (_feedback.banner != null) VizeFormBanner(message: _feedback.banner!),
-          if (methods.length > 1) ...[
-            SegmentedButton<String>(
-              segments: [
-                for (final m in methods) ButtonSegment(value: m, label: Text(_methodTitle(m))),
-              ],
-              selected: {_method},
-              onSelectionChanged: (v) => setState(() {
-                _method = v.first;
-                _code.clear();
-                _feedback = FormFeedback.empty;
-              }),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Text(
-            switch (_method) {
-              'totp' => 'Введите 6-значный код из приложения-аутентификатора.',
-              'email' => _emailSent
-                  ? 'Введите код из письма. Он действует 5 минут.'
-                  : 'Отправим одноразовый код на подтверждённую почту.',
-              _ => 'Введите один из резервных кодов. Каждый код работает один раз.',
-            },
-            style: const TextStyle(color: VizeColors.accentMuted),
+    return AuthScaffold(
+      title: 'Подтверждение входа',
+      showBack: true,
+      children: [
+        if (_feedback.banner != null)
+          VizeFormBanner(message: _feedback.banner!),
+        if (methods.length > 1) ...[
+          SegmentedButton<String>(
+            segments: [
+              for (final m in methods)
+                ButtonSegment(value: m, label: Text(_methodTitle(m))),
+            ],
+            selected: {_method},
+            onSelectionChanged: (v) => setState(() {
+              _method = v.first;
+              _code.clear();
+              _feedback = FormFeedback.empty;
+            }),
           ),
-          const SizedBox(height: 12),
-          if (_method == 'email' && !_emailSent)
-            VizePrimaryButton(label: 'Отправить код', busy: _busy, onPressed: _sendEmail)
-          else ...[
-            if (_method == 'recovery')
-              VizeTextField(
-                controller: _code,
-                label: 'Резервный код',
-                maxLength: 9,
-                errorText: _feedback['code'],
-                onChanged: (_) => setState(() => _feedback = FormFeedback.empty),
-              )
-            else
-              VizeCodeField(
-                controller: _code,
-                label: _method == 'totp' ? 'Код из приложения' : 'Код из письма',
-                errorText: _feedback['code'],
-                onChanged: (_) => setState(() => _feedback = FormFeedback.empty),
-              ),
-            const SizedBox(height: 20),
-            VizePrimaryButton(label: 'Войти', busy: _busy, onPressed: _submit),
-            if (_method == 'email')
-              TextButton(onPressed: _busy ? null : _sendEmail, child: const Text('Отправить код ещё раз')),
-          ],
+          const SizedBox(height: 16),
         ],
-      ),
+        Text(switch (_method) {
+          'totp' => 'Введите 6-значный код из приложения-аутентификатора.',
+          'email' =>
+            _emailSent
+                ? 'Введите код из письма. Он действует 5 минут.'
+                : 'Отправим одноразовый код на подтверждённую почту.',
+          _ => 'Введите один из резервных кодов. Каждый код работает один раз.',
+        }, style: TextStyle(color: context.vize.accentMuted)),
+        const SizedBox(height: 12),
+        if (_method == 'email' && !_emailSent)
+          VizePrimaryButton(
+            label: 'Отправить код',
+            busy: _busy,
+            onPressed: _sendEmail,
+          )
+        else ...[
+          if (_method == 'recovery')
+            VizeTextField(
+              controller: _code,
+              label: 'Резервный код',
+              maxLength: 9,
+              errorText: _feedback['code'],
+              onChanged: (_) => setState(() => _feedback = FormFeedback.empty),
+            )
+          else
+            VizeCodeField(
+              controller: _code,
+              label: _method == 'totp' ? 'Код из приложения' : 'Код из письма',
+              errorText: _feedback['code'],
+              onChanged: (_) => setState(() => _feedback = FormFeedback.empty),
+            ),
+          const SizedBox(height: 20),
+          VizePrimaryButton(label: 'Войти', busy: _busy, onPressed: _submit),
+          if (_method == 'email')
+            VizeLinkButton(
+              onPressed: _busy ? null : _sendEmail,
+              label: 'Отправить код ещё раз',
+            ),
+        ],
+      ],
     );
   }
 }
@@ -194,7 +205,10 @@ class _SecurityScreenState extends State<SecurityScreen> {
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([widget.api.twoFactorStatus(), widget.api.me()]);
+      final results = await Future.wait([
+        widget.api.twoFactorStatus(),
+        widget.api.me(),
+      ]);
       if (mounted) {
         setState(() {
           _status = results[0] as TwoFactorStatus;
@@ -244,7 +258,9 @@ class _SecurityScreenState extends State<SecurityScreen> {
         return;
       }
       final codes = await Navigator.of(context).push<List<String>>(
-        MaterialPageRoute(builder: (_) => _TotpSetupPage(api: widget.api, setup: setup)),
+        MaterialPageRoute(
+          builder: (_) => _TotpSetupPage(api: widget.api, setup: setup),
+        ),
       );
       if (codes != null && mounted) {
         await showRecoveryCodes(context, codes);
@@ -253,7 +269,9 @@ class _SecurityScreenState extends State<SecurityScreen> {
   }
 
   Future<void> _toggleEmail(bool on) async {
-    final password = await _askPassword(on ? 'Включить код на почту' : 'Выключить код на почту');
+    final password = await _askPassword(
+      on ? 'Включить код на почту' : 'Выключить код на почту',
+    );
     if (password == null || !mounted) {
       return;
     }
@@ -304,7 +322,6 @@ class _SecurityScreenState extends State<SecurityScreen> {
     final status = _status;
     final emailVerified = _me?.emailVerifiedAt != null;
     return VizeScaffold(
-      tabIndex: 3,
       header: const VizeHeader(title: 'Двухфакторная защита', showBack: true),
       body: _error != null
           ? Padding(
@@ -312,56 +329,81 @@ class _SecurityScreenState extends State<SecurityScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   VizePrimaryButton(label: 'Повторить', onPressed: _load),
                 ],
               ),
             )
           : status == null
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                  children: [
-                    Text(
-                      status.enabled
-                          ? 'Защита включена: после пароля при входе понадобится второй фактор.'
-                          : 'После пароля вход будет требовать код. Так аккаунт не украсть одним паролем.',
-                      style: const TextStyle(color: VizeColors.accentMuted),
-                    ),
-                    const SizedBox(height: 16),
-                    VizeSettingRow(
-                      icon: Icons.phonelink_lock_outlined,
-                      label: 'Приложение-аутентификатор',
-                      value: status.totp ? 'Включено' : 'Подключить',
-                      onTap: _busy || status.totp ? null : _enableTotp,
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      secondary: const Icon(Icons.mark_email_read_outlined, color: VizeColors.accentMuted),
-                      title: const Text('Код на почту', style: TextStyle(color: VizeColors.text)),
-                      subtitle: Text(
-                        emailVerified ? 'Запасной способ, если телефона нет рядом' : 'Нужна подтверждённая почта',
-                        style: const TextStyle(color: VizeColors.accentMuted, fontSize: 13),
-                      ),
-                      value: status.email,
-                      onChanged: _busy || (!emailVerified && !status.email) ? null : _toggleEmail,
-                    ),
-                    if (status.enabled) ...[
-                      VizeSettingRow(
-                        icon: Icons.key_outlined,
-                        label: 'Резервные коды',
-                        value: 'Осталось ${status.recoveryCodesLeft}',
-                        onTap: _busy ? null : _regenerate,
-                      ),
-                      const SizedBox(height: 24),
-                      OutlinedButton(
-                        onPressed: _busy ? null : _disableAll,
-                        child: const Text('Выключить защиту', style: TextStyle(color: VizeColors.danger)),
-                      ),
-                    ],
-                  ],
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              children: [
+                Text(
+                  status.enabled
+                      ? 'Защита включена: после пароля при входе понадобится второй фактор.'
+                      : 'После пароля вход будет требовать код. Так аккаунт не украсть одним паролем.',
+                  style: TextStyle(color: context.vize.accentMuted),
                 ),
+                const SizedBox(height: 16),
+                VizeSettingRow(
+                  icon: Icons.phonelink_lock_outlined,
+                  label: 'Приложение-аутентификатор',
+                  value: status.totp ? 'Включено' : 'Подключить',
+                  onTap: _busy || status.totp ? null : _enableTotp,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(
+                    Icons.mark_email_read_outlined,
+                    color: context.vize.accentMuted,
+                  ),
+                  title: Text(
+                    'Код на почту',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                  subtitle: Text(
+                    emailVerified
+                        ? 'Запасной способ, если телефона нет рядом'
+                        : 'Нужна подтверждённая почта',
+                    style: TextStyle(
+                      color: context.vize.accentMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                  value: status.email,
+                  onChanged: _busy || (!emailVerified && !status.email)
+                      ? null
+                      : _toggleEmail,
+                ),
+                if (status.enabled) ...[
+                  VizeSettingRow(
+                    icon: Icons.key_outlined,
+                    label: 'Резервные коды',
+                    value: 'Осталось ${status.recoveryCodesLeft}',
+                    onTap: _busy ? null : _regenerate,
+                  ),
+                  const SizedBox(height: 24),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _disableAll,
+                    child: Text(
+                      'Выключить защиту',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 }
@@ -388,12 +430,21 @@ class _PasswordDialogState extends State<_PasswordDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: VizeColors.bgElevated,
+      backgroundColor: context.vize.bgElevated,
       title: Text(widget.title),
-      content: VizePasswordField(controller: _controller, label: 'Текущий пароль'),
+      content: VizePasswordField(
+        controller: _controller,
+        label: 'Текущий пароль',
+      ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
-        TextButton(onPressed: () => Navigator.pop(context, _controller.text), child: const Text('Далее')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: const Text('Далее'),
+        ),
       ],
     );
   }
@@ -422,7 +473,7 @@ class _DisableDialogState extends State<_DisableDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: VizeColors.bgElevated,
+      backgroundColor: context.vize.bgElevated,
       title: const Text('Выключить двухфакторную защиту?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -430,15 +481,28 @@ class _DisableDialogState extends State<_DisableDialog> {
           VizePasswordField(controller: _password, label: 'Текущий пароль'),
           if (widget.needsCode) ...[
             const SizedBox(height: 12),
-            VizeTextField(controller: _code, label: 'Код из приложения или резервный код', maxLength: 9),
+            VizeTextField(
+              controller: _code,
+              label: 'Код из приложения или резервный код',
+              maxLength: 9,
+            ),
           ],
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
         TextButton(
-          onPressed: () => Navigator.pop(context, (password: _password.text, code: _code.text.trim())),
-          child: const Text('Выключить', style: TextStyle(color: VizeColors.danger)),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, (
+            password: _password.text,
+            code: _code.text.trim(),
+          )),
+          child: Text(
+            'Выключить',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
         ),
       ],
     );
@@ -490,15 +554,17 @@ class _TotpSetupPageState extends State<_TotpSetupPage> {
   @override
   Widget build(BuildContext context) {
     return VizeScaffold(
-      tabIndex: 3,
       showMiniPlayer: false,
-      header: const VizeHeader(title: 'Приложение-аутентификатор', showBack: true),
+      header: const VizeHeader(
+        title: 'Приложение-аутентификатор',
+        showBack: true,
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
-          const Text(
+          Text(
             '1. Отсканируйте QR-код в Google Authenticator, Яндекс Ключе или похожем приложении.',
-            style: TextStyle(color: VizeColors.accentMuted),
+            style: TextStyle(color: context.vize.accentMuted),
           ),
           const SizedBox(height: 16),
           Center(
@@ -509,20 +575,28 @@ class _TotpSetupPageState extends State<_TotpSetupPage> {
             ),
           ),
           const SizedBox(height: 12),
-          const Text('Или введите ключ вручную:', style: TextStyle(color: VizeColors.accentMuted)),
+          Text(
+            'Или введите ключ вручную:',
+            style: TextStyle(color: context.vize.accentMuted),
+          ),
           Row(
             children: [
               Expanded(
                 child: SelectableText(
                   widget.setup.groupedSecret,
-                  style: const TextStyle(color: VizeColors.text, fontFamily: 'monospace'),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontFamily: 'monospace',
+                  ),
                 ),
               ),
               IconButton(
                 tooltip: 'Скопировать ключ',
-                icon: const Icon(Icons.copy, color: VizeColors.accentMuted),
+                icon: Icon(Icons.copy, color: context.vize.accentMuted),
                 onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: widget.setup.secret));
+                  await Clipboard.setData(
+                    ClipboardData(text: widget.setup.secret),
+                  );
                   if (context.mounted) {
                     showVizeMessage(context, 'Ключ скопирован');
                   }
@@ -531,9 +605,13 @@ class _TotpSetupPageState extends State<_TotpSetupPage> {
             ],
           ),
           const SizedBox(height: 16),
-          const Text('2. Введите код, который показало приложение.', style: TextStyle(color: VizeColors.accentMuted)),
+          Text(
+            '2. Введите код, который показало приложение.',
+            style: TextStyle(color: context.vize.accentMuted),
+          ),
           const SizedBox(height: 8),
-          if (_feedback.banner != null) VizeFormBanner(message: _feedback.banner!),
+          if (_feedback.banner != null)
+            VizeFormBanner(message: _feedback.banner!),
           VizeCodeField(
             controller: _code,
             label: 'Код из приложения',
@@ -541,7 +619,11 @@ class _TotpSetupPageState extends State<_TotpSetupPage> {
             onChanged: (_) => setState(() => _feedback = FormFeedback.empty),
           ),
           const SizedBox(height: 20),
-          VizePrimaryButton(label: 'Подключить', busy: _busy, onPressed: _confirm),
+          VizePrimaryButton(
+            label: 'Подключить',
+            busy: _busy,
+            onPressed: _confirm,
+          ),
         ],
       ),
     );
@@ -554,20 +636,25 @@ Future<void> showRecoveryCodes(BuildContext context, List<String> codes) {
     context: context,
     barrierDismissible: false,
     builder: (context) => AlertDialog(
-      backgroundColor: VizeColors.bgElevated,
+      backgroundColor: context.vize.bgElevated,
       title: const Text('Резервные коды'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Сохраните их в надёжном месте. Каждый код срабатывает один раз. Больше они показаны не будут.',
-            style: TextStyle(color: VizeColors.accentMuted),
+            style: TextStyle(color: context.vize.accentMuted),
           ),
           const SizedBox(height: 12),
           SelectableText(
             codes.join('\n'),
-            style: const TextStyle(color: VizeColors.text, fontFamily: 'monospace', fontSize: 16, height: 1.5),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontFamily: 'monospace',
+              fontSize: 16,
+              height: 1.5,
+            ),
           ),
         ],
       ),
@@ -581,7 +668,10 @@ Future<void> showRecoveryCodes(BuildContext context, List<String> codes) {
           },
           child: const Text('Скопировать'),
         ),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Я сохранил')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Я сохранил'),
+        ),
       ],
     ),
   );
@@ -644,17 +734,23 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: VizeColors.bgElevated,
+        backgroundColor: context.vize.bgElevated,
         title: const Text('Это были не вы?'),
-        content: const Text(
+        content: Text(
           'Сессии этого устройства будут завершены. На почту придёт письмо с советами. Обязательно смените пароль.',
-          style: TextStyle(color: VizeColors.accentMuted),
+          style: TextStyle(color: context.vize.accentMuted),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Завершить сессии', style: TextStyle(color: VizeColors.danger)),
+            child: Text(
+              'Завершить сессии',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
         ],
       ),
@@ -666,7 +762,10 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
     try {
       await widget.api.reportNotMe(event.id);
       if (mounted) {
-        showVizeMessage(context, 'Сессии устройства завершены. Смените пароль.');
+        showVizeMessage(
+          context,
+          'Сессии устройства завершены. Смените пароль.',
+        );
         await _load(reset: true);
       }
     } catch (e) {
@@ -689,7 +788,6 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return VizeScaffold(
-      tabIndex: 3,
       header: const VizeHeader(title: 'Журнал входов', showBack: true),
       body: _error != null && _items.isEmpty
           ? Padding(
@@ -697,9 +795,17 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                   const SizedBox(height: 16),
-                  VizePrimaryButton(label: 'Повторить', onPressed: () => _load(reset: true)),
+                  VizePrimaryButton(
+                    label: 'Повторить',
+                    onPressed: () => _load(reset: true),
+                  ),
                 ],
               ),
             )
@@ -708,13 +814,16 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 children: [
-                  const Text(
+                  Text(
                     'Входы и попытки входа за 90 дней. Если видите чужой вход, нажмите «Это не я».',
-                    style: TextStyle(color: VizeColors.accentMuted),
+                    style: TextStyle(color: context.vize.accentMuted),
                   ),
                   const SizedBox(height: 16),
                   if (_items.isEmpty && !_loading)
-                    const Text('Записей нет', style: TextStyle(color: VizeColors.accentMuted)),
+                    Text(
+                      'Записей нет',
+                      style: TextStyle(color: context.vize.accentMuted),
+                    ),
                   for (final e in _items)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -723,49 +832,84 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Icon(
-                              e.succeeded ? Icons.login : Icons.warning_amber_outlined,
-                              color: e.succeeded ? VizeColors.accentMuted : VizeColors.danger,
+                              e.succeeded
+                                  ? Icons.login
+                                  : Icons.warning_amber_outlined,
+                              color: e.succeeded
+                                  ? context.vize.accentMuted
+                                  : Theme.of(context).colorScheme.error,
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(e.resultLabel, style: Theme.of(context).textTheme.titleMedium),
+                                  Text(
+                                    e.resultLabel,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleMedium,
+                                  ),
                                   const SizedBox(height: 2),
                                   Text(
                                     '${_when(e.at)} · ${e.methodLabel}${e.currentDevice ? ' · это устройство' : ''}',
-                                    style: const TextStyle(color: VizeColors.accentMuted, fontSize: 13),
+                                    style: TextStyle(
+                                      color: context.vize.accentMuted,
+                                      fontSize: 13,
+                                    ),
                                   ),
                                   Text(
                                     'IP ${e.ip}${e.userAgent == null ? '' : ' · ${e.userAgent}'}',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: VizeColors.accentMuted, fontSize: 12),
+                                    style: TextStyle(
+                                      color: context.vize.accentMuted,
+                                      fontSize: 12,
+                                    ),
                                   ),
                                   if (e.notMeAt != null)
-                                    const Text(
+                                    Text(
                                       'Отмечено как чужой вход',
-                                      style: TextStyle(color: VizeColors.danger, fontSize: 12),
+                                      style: TextStyle(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                 ],
                               ),
                             ),
-                            if (e.notMeAt == null && !e.currentDevice && e.deviceId != null)
+                            if (e.notMeAt == null &&
+                                !e.currentDevice &&
+                                e.deviceId != null)
                               TextButton(
-                                onPressed: _busyId == null ? () => _notMe(e) : null,
+                                onPressed: _busyId == null
+                                    ? () => _notMe(e)
+                                    : null,
                                 child: Text(
                                   _busyId == e.id ? '…' : 'Это не я',
-                                  style: const TextStyle(color: VizeColors.danger),
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
                                 ),
                               ),
                           ],
                         ),
                       ),
                     ),
-                  if (_loading) const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator())),
+                  if (_loading)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(12),
+                        child: CircularProgressIndicator(),
+                      ),
+                    ),
                   if (!_loading && _hasMore)
-                    TextButton(onPressed: () => _load(), child: const Text('Показать ещё')),
+                    TextButton(
+                      onPressed: () => _load(),
+                      child: const Text('Показать ещё'),
+                    ),
                 ],
               ),
             ),

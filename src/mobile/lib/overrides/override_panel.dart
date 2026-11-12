@@ -267,9 +267,9 @@ class TrackOverridePanelState extends State<TrackOverridePanel> {
             style: Theme.of(context).textTheme.bodySmall,
           )
         else
-          const Text(
+          Text(
             'Локальный файл не привязан.',
-            style: TextStyle(color: VizeColors.accentMuted, fontSize: 14),
+            style: TextStyle(color: context.vize.accentMuted, fontSize: 14),
           ),
         if (_override?.privateStatus != null) ...[
           const SizedBox(height: 4),

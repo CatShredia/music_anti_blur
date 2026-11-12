@@ -14,7 +14,8 @@ public sealed class PlaylistService(
     AppDbContext db,
     LibraryService library,
     CatalogService catalog,
-    IOptions<LibraryOptions> options)
+    IOptions<LibraryOptions> options,
+    Auth.AvatarService? avatars = null)
 {
     public const int DescriptionMax = 500;
     public const int CollageSize = 4;
@@ -115,7 +116,9 @@ public sealed class PlaylistService(
                 p.IsPublic,
                 p.CreatedAt,
                 p.UpdatedAt,
-                Owner = p.User.Login ?? p.User.Email
+                Owner = p.User.Login ?? p.User.Email,
+                OwnerAvatarKey = p.User.AvatarObjectKey,
+                OwnerAvatarColor = p.User.AvatarColor
             })
             .FirstOrDefaultAsync(ct);
 
@@ -185,7 +188,9 @@ public sealed class PlaylistService(
             isOwner,
             OwnerDisplayName(playlist.Owner),
             inLibrary,
-            await CollageUrlsAsync(id, ct));
+            await CollageUrlsAsync(id, ct),
+            avatars?.Url(playlist.OwnerAvatarKey),
+            playlist.OwnerAvatarColor);
     }
 
     // ---------- Состав ----------

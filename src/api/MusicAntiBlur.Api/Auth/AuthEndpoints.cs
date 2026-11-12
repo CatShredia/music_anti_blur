@@ -73,6 +73,22 @@ public static class AuthEndpoints
         me.MapGet("", async (AuthService svc, ClaimsPrincipal user, CancellationToken ct) =>
             Results.Ok(await svc.GetMeAsync(UserId(user), ct)));
 
+        me.MapPut("/avatar", async (HttpRequest request, AvatarService svc, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var limit = request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false })
+            {
+                limit.MaxRequestBodySize = Catalog.CoverImageValidation.MaxRequestBytes;
+            }
+
+            var form = await request.ReadFormAsync(ct);
+            return Results.Ok(await svc.UploadAsync(UserId(user), form.Files.GetFile("file"), ct));
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(Catalog.CoverImageValidation.MaxRequestBytes))
+            .DisableAntiforgery();
+
+        me.MapDelete("/avatar", async (AvatarService svc, ClaimsPrincipal user, CancellationToken ct) =>
+            Results.Ok(await svc.DeleteAsync(UserId(user), ct)));
+
         me.MapGet("/settings", async (AuthService svc, ClaimsPrincipal user, CancellationToken ct) =>
             Results.Ok(await svc.GetSettingsAsync(UserId(user), ct)));
 

@@ -60,4 +60,6 @@ public static class ObjectKeys
         $"users/{userId:D}/overrides/{trackId:D}/generations/{generationId:D}/{profileCode}.m4a";
 
     public static string Cover(Guid albumId) => $"catalog/covers/{albumId:D}";
+
+    public static string Avatar(Guid userId, Guid versionId) => $"users/{userId:D}/avatar/{versionId:D}";
 }

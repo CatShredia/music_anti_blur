@@ -72,6 +72,8 @@ extension LibraryApi on ApiClient {
       ownerName: page.ownerName,
       inLibrary: page.inLibrary,
       coverUrls: page.coverUrls,
+      ownerAvatarUrl: page.ownerAvatarUrl,
+      ownerAvatarColor: page.ownerAvatarColor,
     );
   }
 

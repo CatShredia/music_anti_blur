@@ -19,6 +19,7 @@ class ApiException implements Exception {
     this.errors = const {},
     this.retryAfterSeconds,
     this.snapshot,
+    this.requestId,
   });
 
   final int status;
@@ -27,6 +28,8 @@ class ApiException implements Exception {
   final Map<String, List<String>> errors;
   final int? retryAfterSeconds;
   final PlaybackSnapshot? snapshot;
+  /// RequestId из тела problem-details (`requestId`) или заголовка `X-Request-Id`.
+  final String? requestId;
 
   Map<String, String> get fieldCodes {
     final out = <String, String>{};
@@ -98,6 +101,8 @@ class UserDto {
     this.email,
     required this.role,
     this.emailVerifiedAt,
+    this.avatarUrl,
+    this.avatarColor,
   });
 
   final String id;
@@ -105,6 +110,10 @@ class UserDto {
   final String? email;
   final String role;
   final DateTime? emailVerifiedAt;
+
+  /// Загруженное фото (подписанный URL) или `null`, тогда рисуется буква на фоне [avatarColor].
+  final String? avatarUrl;
+  final String? avatarColor;
 
   factory UserDto.fromJson(Map<String, dynamic> json) => UserDto(
         id: json['id'] as String,
@@ -114,6 +123,8 @@ class UserDto {
         emailVerifiedAt: json['emailVerifiedAt'] == null
             ? null
             : DateTime.parse(json['emailVerifiedAt'] as String),
+        avatarUrl: json['avatarUrl'] as String?,
+        avatarColor: json['avatarColor'] as String?,
       );
 }
 
@@ -234,6 +245,7 @@ class ApiClient {
   Future<void> clearSession() async {
     await _storage.delete(key: _accessKey);
     await _storage.delete(key: _refreshKey);
+    currentUser.value = null;
   }
 
   Future<bool> hasSession() async {
@@ -424,6 +436,38 @@ class ApiClient {
   Future<UserDto> me() async {
     final res = await _send(() => _dio.get('/api/v1/me'));
     return UserDto.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Текущий пользователь для аватаров по всему приложению; обновляется после [ensureMe] и смены аватара.
+  final ValueNotifier<UserDto?> currentUser = ValueNotifier<UserDto?>(null);
+
+  /// Загружает профиль и кладёт его в [currentUser].
+  Future<UserDto> ensureMe() async {
+    final user = await me();
+    currentUser.value = user;
+    return user;
+  }
+
+  Future<UserDto> uploadAvatar(List<int> jpegBytes) async {
+    final res = await _send(
+      () => _dio.put(
+        '/api/v1/me/avatar',
+        data: FormData.fromMap({
+          'file': MultipartFile.fromBytes(jpegBytes, filename: 'avatar.jpg', contentType: DioMediaType.parse('image/jpeg')),
+        }),
+        options: Options(contentType: 'multipart/form-data'),
+      ),
+    );
+    final user = UserDto.fromJson(res.data as Map<String, dynamic>);
+    currentUser.value = user;
+    return user;
+  }
+
+  Future<UserDto> deleteAvatar() async {
+    final res = await _send(() => _dio.delete('/api/v1/me/avatar'));
+    final user = UserDto.fromJson(res.data as Map<String, dynamic>);
+    currentUser.value = user;
+    return user;
   }
 
   Future<SettingsDto> settings() async {
@@ -631,7 +675,7 @@ class ApiClient {
     ];
   }
 
-  Future<String> putPresignedPart(String url, List<int> bytes) async {
+  Future<String> putPresignedPart(String url, List<int> bytes, {CancelToken? cancelToken}) async {
     final dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 30),
@@ -643,6 +687,7 @@ class ApiClient {
       final res = await dio.put<dynamic>(
         url,
         data: bytes,
+        cancelToken: cancelToken,
         options: Options(
           contentType: 'application/octet-stream',
           headers: {Headers.contentLengthHeader: bytes.length},
@@ -773,6 +818,7 @@ class ApiClient {
         errors: _parseErrors(data['errors']),
         retryAfterSeconds: retryAfter,
         snapshot: _parseSnapshot(data['snapshot']),
+        requestId: _requestId(e, data),
       );
     }
     if (data is String) {
@@ -785,6 +831,7 @@ class ApiClient {
           errors: _parseErrors(map['errors']),
           retryAfterSeconds: retryAfter,
           snapshot: _parseSnapshot(map['snapshot']),
+          requestId: _requestId(e, map),
         );
       } catch (_) {}
     }
@@ -793,7 +840,16 @@ class ApiClient {
       'error',
       e.message ?? 'Request failed',
       retryAfterSeconds: retryAfter,
+      requestId: _requestId(e, null),
     );
+  }
+
+  /// RequestId: поле `requestId` тела ошибки, иначе заголовок `X-Request-Id`.
+  static String? _requestId(DioException e, Map<dynamic, dynamic>? body) {
+    final fromBody = body?['requestId'];
+    if (fromBody is String && fromBody.isNotEmpty) return fromBody;
+    final fromHeader = e.response?.headers.value('x-request-id');
+    return fromHeader != null && fromHeader.isNotEmpty ? fromHeader : null;
   }
 
   static PlaybackSnapshot? _parseSnapshot(Object? raw) {

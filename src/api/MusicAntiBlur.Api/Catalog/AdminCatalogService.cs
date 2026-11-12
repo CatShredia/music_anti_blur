@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicAntiBlur.Api.Data;
@@ -7,12 +8,18 @@ using MusicAntiBlur.Api.Uploads;
 
 namespace MusicAntiBlur.Api.Catalog;
 
-public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog, IOptions<CatalogOptions> options)
+public sealed partial class AdminCatalogService(AppDbContext db, CatalogService catalog, IOptions<CatalogOptions> options)
 {
     private static readonly string[] InProgress = ["initiated", "uploading", "uploaded", "validating", "processing"];
 
-    public async Task<IReadOnlyList<AdminTrackRowDto>> ListAlbumTracksAsync(Guid albumId, CancellationToken ct)
+    public async Task<IReadOnlyList<AdminTrackRowDto>> ListAlbumTracksAsync(
+        Guid albumId, string? filter, string? sort, string? dir, CancellationToken ct)
     {
+        var errors = CatalogValidation.NewErrors();
+        var (f, s, desc) = ParseListOptions(filter, sort, dir, errors);
+        // Без sort порядок прежний: по номеру трека.
+        var byNumber = string.IsNullOrWhiteSpace(sort);
+        CatalogValidation.ThrowIfAny(errors);
         if (!await db.Albums.AsNoTracking().AnyAsync(a => a.Id == albumId, ct))
         {
             throw NotFound();
@@ -22,7 +29,7 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
             .Where(t => t.AlbumId == albumId)
             .OrderBy(t => t.TrackNumber)
             .ThenBy(t => t.Id)
-            .Select(t => new { t.Id, t.Title, t.TrackNumber, t.DurationMs, t.Isrc })
+            .Select(t => new { t.Id, t.Title, t.TrackNumber, t.DurationMs, t.Isrc, t.CreatedAt, t.UpdatedAt })
             .ToListAsync(ct);
         var ids = tracks.Select(t => t.Id).ToList();
 
@@ -41,20 +48,61 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
         var byGeneration = renditions.GroupBy(r => r.GenerationId)
             .ToDictionary(g => g.Key, g => g.Select(r => r.Status).ToList());
 
-        return tracks.Select(t =>
+        var rows = tracks.Select(t =>
         {
             if (!latest.TryGetValue(t.Id, out var upload))
             {
-                return new AdminTrackRowDto(t.Id, t.Title, t.TrackNumber, t.DurationMs, t.Isrc, "none", 0, 0);
+                return new AdminTrackRowDto(
+                    t.Id, t.Title, t.TrackNumber, t.DurationMs, t.Isrc, "none", 0, 0, t.CreatedAt, t.UpdatedAt);
             }
 
             var statuses = byGeneration.GetValueOrDefault(upload.GenerationId) ?? [];
             return new AdminTrackRowDto(
                 t.Id, t.Title, t.TrackNumber, t.DurationMs, t.Isrc,
                 Summarize(upload.Status, statuses),
-                statuses.Count(s => s == "ready"),
-                statuses.Count);
+                statuses.Count(x => x == "ready"),
+                statuses.Count, t.CreatedAt, t.UpdatedAt);
         }).ToList();
+
+        if (f == "no_cover")
+        {
+            // Обложка у трека общая с альбомом.
+            var album = await db.Albums.AsNoTracking().FirstAsync(a => a.Id == albumId, ct);
+            if (!string.IsNullOrWhiteSpace(album.CoverObjectKey))
+            {
+                rows.Clear();
+            }
+        }
+        else if (f == "no_genre")
+        {
+            var withGenre = await db.TrackGenres.AsNoTracking()
+                .Where(g => ids.Contains(g.TrackId)).Select(g => g.TrackId).Distinct().ToListAsync(ct);
+            rows = rows.Where(r => !withGenre.Contains(r.Id)).ToList();
+        }
+        else if (f == "no_source")
+        {
+            rows = rows.Where(r => r.Status == "none").ToList();
+        }
+        else if (f == "failed")
+        {
+            rows = rows.Where(r => r.Status == "failed").ToList();
+        }
+
+        if (byNumber)
+        {
+            return desc ? rows.OrderByDescending(r => r.TrackNumber).ToList() : rows;
+        }
+
+        IOrderedEnumerable<AdminTrackRowDto> sorted = (s, desc) switch
+        {
+            ("created", false) => rows.OrderBy(r => r.CreatedAt),
+            ("created", true) => rows.OrderByDescending(r => r.CreatedAt),
+            ("updated", false) => rows.OrderBy(r => r.UpdatedAt),
+            ("updated", true) => rows.OrderByDescending(r => r.UpdatedAt),
+            (_, true) => rows.OrderByDescending(r => r.Title, StringComparer.OrdinalIgnoreCase),
+            _ => rows.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
+        };
+        return sorted.ThenBy(r => r.TrackNumber).ToList();
     }
 
     /// <summary>none | processing | ready | failed — по последней не отменённой загрузке.</summary>
@@ -79,6 +127,7 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
         var now = DateTimeOffset.UtcNow;
         track.DeletedAt = now;
         track.UpdatedAt = now;
+        db.AuditAdmin("track.delete", "track", id, $"Moved track \"{track.Title}\" to trash.");
         await db.SaveChangesAsync(ct);
     }
 
@@ -109,6 +158,9 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
         var artist = await db.Artists.IgnoreQueryFilters().FirstAsync(a => a.Id == track.ArtistId, ct);
         album.DeletedAt = null;
         artist.DeletedAt = null;
+        album.UpdatedAt = track.UpdatedAt;
+        artist.UpdatedAt = track.UpdatedAt;
+        db.AuditAdmin("track.restore", "track", id, $"Restored track \"{track.Title}\".");
         await db.SaveChangesAsync(ct);
         return await catalog.GetTrackAsync(id, Guid.Empty, ct);
     }
@@ -157,6 +209,7 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
         if (tracks.Count == 0)
         {
             RemoveAlbumHard(album);
+            db.AuditAdmin("album.delete", "album", id, $"Deleted empty album \"{album.Title}\".");
         }
         else
         {
@@ -168,6 +221,9 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
             }
 
             album.DeletedAt = now;
+            album.UpdatedAt = now;
+            db.AuditAdmin("album.delete", "album", id,
+                $"Moved album \"{album.Title}\" with {live.Count} tracks to trash.");
         }
 
         await db.SaveChangesAsync(ct);
@@ -211,10 +267,14 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
         if (tracks.Count > 0)
         {
             artist.DeletedAt = now;
+            artist.UpdatedAt = now;
+            db.AuditAdmin("artist.delete", "artist", id,
+                $"Moved artist \"{artist.Name}\" to trash with {albums.Count} albums and {live.Count} tracks.");
         }
         else
         {
             db.Artists.Remove(artist);
+            db.AuditAdmin("artist.delete", "artist", id, $"Deleted artist \"{artist.Name}\" with {albums.Count} empty albums.");
         }
 
         await db.SaveChangesAsync(ct);
@@ -277,8 +337,11 @@ public sealed class AdminCatalogService(AppDbContext db, CatalogService catalog,
         }
 
         album.DeletedAt = null;
+        album.UpdatedAt = now;
         var artist = await db.Artists.IgnoreQueryFilters().FirstAsync(a => a.Id == album.ArtistId, ct);
         artist.DeletedAt = null;
+        artist.UpdatedAt = now;
+        db.AuditAdmin("album.restore", "album", id, $"Restored album \"{album.Title}\" with {tracks.Count} tracks.");
         await db.SaveChangesAsync(ct);
     }
 

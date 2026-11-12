@@ -39,7 +39,9 @@ public sealed record PlaylistDetailDto(
     bool IsOwner = true,
     string? OwnerName = null,
     bool InLibrary = false,
-    IReadOnlyList<string>? CoverUrls = null);
+    IReadOnlyList<string>? CoverUrls = null,
+    string? OwnerAvatarUrl = null,
+    string? OwnerAvatarColor = null);
 
 public sealed record CreatePlaylistRequest(string? Title, string? Description, bool? IsPublic);
 
@@ -64,7 +66,9 @@ public sealed record LibraryItemDto(
     string? OwnerName,
     int TrackCount,
     IReadOnlyList<string> CoverUrls,
-    DateTimeOffset SortAt);
+    DateTimeOffset SortAt,
+    string? OwnerAvatarUrl = null,
+    string? OwnerAvatarColor = null);
 
 public sealed record LibraryPageDto(IReadOnlyList<LibraryItemDto> Items, string? NextCursor);
 

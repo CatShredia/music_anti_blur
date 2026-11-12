@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -384,9 +385,11 @@ public sealed class CatalogService(
             Id = Guid.NewGuid(),
             Name = name!,
             SortName = CatalogValidation.SortName(name!, req.SortName),
-            CreatedAt = now
+            CreatedAt = now,
+            UpdatedAt = now
         };
         db.Artists.Add(artist);
+        db.AuditAdmin("artist.create", "artist", artist.Id, $"Created artist \"{artist.Name}\".");
         await db.SaveChangesAsync(ct);
         return new ArtistDetailDto(artist.Id, artist.Name, null, null, []);
     }
@@ -400,6 +403,8 @@ public sealed class CatalogService(
         CatalogValidation.ThrowIfAny(errors);
         artist.Name = name!;
         artist.SortName = CatalogValidation.SortName(name!, req.SortName);
+        artist.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("artist.update", "artist", id, $"Updated artist \"{artist.Name}\".");
         await db.SaveChangesAsync(ct);
         return await GetArtistAsync(id, ct);
     }
@@ -424,9 +429,11 @@ public sealed class CatalogService(
             Title = title!,
             Year = year,
             CoverObjectKey = cover,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
         };
         db.Albums.Add(album);
+        db.AuditAdmin("album.create", "album", album.Id, $"Created album \"{album.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetAlbumAsync(album.Id, ct);
     }
@@ -450,6 +457,8 @@ public sealed class CatalogService(
         album.Title = title!;
         album.Year = year;
         album.CoverObjectKey = cover;
+        album.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("album.update", "album", id, $"Updated album \"{album.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetAlbumAsync(id, ct);
     }
@@ -484,6 +493,7 @@ public sealed class CatalogService(
             UpdatedAt = now
         };
         db.Tracks.Add(track);
+        db.AuditAdmin("track.create", "track", track.Id, $"Created track \"{track.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetTrackAsync(track.Id, userId: Guid.Empty, ct);
     }
@@ -513,6 +523,7 @@ public sealed class CatalogService(
         track.DurationMs = duration;
         track.Isrc = isrc;
         track.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("track.update", "track", id, $"Updated track \"{track.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetTrackAsync(id, userId: Guid.Empty, ct);
     }
@@ -543,6 +554,8 @@ public sealed class CatalogService(
         }
 
         album.CoverObjectKey = key;
+        album.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("album.cover", "album", id, $"Uploaded cover for album \"{album.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetAlbumAsync(id, ct);
     }

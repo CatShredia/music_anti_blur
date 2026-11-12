@@ -71,3 +71,24 @@ extension DiscoveryApi on ApiClient {
 
   Future<void> clearSearchHistory() => send((d) => d.delete('/api/v1/me/search-history'));
 }
+
+/// Жанр справочника для сетки поиска.
+class GenreListItem {
+  GenreListItem({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory GenreListItem.fromJson(Map<String, dynamic> json) =>
+      GenreListItem(id: json['id'] as String, name: json['name'] as String);
+}
+
+extension GenreListApi on ApiClient {
+  Future<List<GenreListItem>> genres() async {
+    final res = await send((d) => d.get('/api/v1/genres'));
+    return [
+      for (final row in res.data as List<dynamic>)
+        if (row is Map<String, dynamic>) GenreListItem.fromJson(row),
+    ];
+  }
+}
