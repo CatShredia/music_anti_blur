@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -78,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }
@@ -470,7 +471,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
       }
     }).catchError((e) {
       if (mounted) {
-        setState(() => _error = e is ApiException ? e.localizedMessage : e.toString());
+        setState(() => _error = errorText(e));
       }
     });
   }
@@ -623,7 +624,7 @@ class _TrackScreenState extends State<TrackScreen> {
       }
     }).catchError((e) {
       if (mounted) {
-        setState(() => _error = e is ApiException ? e.localizedMessage : e.toString());
+        setState(() => _error = errorText(e));
       }
     });
   }
@@ -852,7 +853,7 @@ class _LikedPlaylistScreenState extends State<LikedPlaylistScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }

@@ -56,7 +56,7 @@ class ApiException implements Exception {
       code != 'validation_failed' && !(code == 'invalid_token' && hasFieldErrors);
 
   String get localizedMessage =>
-      AuthMessages.problem(code, retryAfterSeconds: retryAfterSeconds);
+      AuthMessages.problem(code, retryAfterSeconds: retryAfterSeconds, status: status);
 
   @override
   String toString() => localizedMessage;
@@ -129,17 +129,41 @@ class UserDto {
 }
 
 class DeviceSession {
-  DeviceSession({required this.deviceId, required this.lastSeenAt, required this.current});
+  DeviceSession({
+    required this.deviceId,
+    required this.lastSeenAt,
+    required this.current,
+    this.name,
+    this.signedInAt,
+    this.ip,
+  });
 
   final String deviceId;
   final DateTime lastSeenAt;
   final bool current;
 
+  /// «HONOR X9b · Android 14», «Windows · Chrome»; `null`, если журнал входов уже очищен.
+  final String? name;
+  final DateTime? signedInAt;
+  final String? ip;
+
   factory DeviceSession.fromJson(Map<String, dynamic> json) => DeviceSession(
         deviceId: json['deviceId'] as String,
         lastSeenAt: DateTime.parse(json['lastSeenAt'] as String),
         current: json['current'] as bool? ?? false,
+        name: json['name'] as String?,
+        signedInAt: json['signedInAt'] == null ? null : DateTime.parse(json['signedInAt'] as String),
+        ip: json['ip'] as String?,
       );
+}
+
+/// Итог проверки сессии при запуске клиента.
+enum SessionStatus { none, valid, expired, offline }
+
+class SessionCheck {
+  const SessionCheck(this.status, [this.user]);
+  final SessionStatus status;
+  final UserDto? user;
 }
 
 class ApiClient {
@@ -159,6 +183,10 @@ class ApiClient {
       InterceptorsWrapper(
         onRequest: (options, handler) async {
           options.headers['X-Device-Id'] = await deviceId();
+          final ua = userAgent;
+          if (ua != null) {
+            options.headers['User-Agent'] = ua;
+          }
           final token = await _storage.read(key: _accessKey);
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
@@ -186,8 +214,11 @@ class ApiClient {
                 return handler.resolve(clone);
               }
               await clearSession();
-            } catch (_) {
-              await clearSession();
+            } catch (e) {
+              // Сеть недоступна: сессию не сбрасываем, сервер её не отклонял.
+              if (e is DioException && e.response != null) {
+                await clearSession();
+              }
             }
             _refreshing = false;
           }
@@ -216,6 +247,9 @@ class ApiClient {
   }
 
   final Dio _dio;
+
+  /// Свой User-Agent нативного клиента (см. `clientUserAgent`); в вебе не задаётся.
+  String? userAgent;
 
   String get baseUrl => _dio.options.baseUrl;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
@@ -254,6 +288,66 @@ class ApiClient {
       return token != null && token.isNotEmpty;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Выставляется, когда сессия признана истёкшей; экран входа показывает сообщение один раз.
+  bool sessionExpiredNotice = false;
+
+  bool takeSessionExpiredNotice() {
+    final v = sessionExpiredNotice;
+    sessionExpiredNotice = false;
+    return v;
+  }
+
+  bool _startupDone = false;
+
+  /// Проверка при запуске клиента: полная проверка на сервере только в первый вызов,
+  /// дальше (повторные заходы на экран входа) — по наличию токена.
+  Future<SessionCheck> startupCheck() async {
+    if (_startupDone) {
+      return SessionCheck(await hasSession() ? SessionStatus.valid : SessionStatus.none);
+    }
+    _startupDone = true;
+    return verifySession();
+  }
+
+  /// Проверка сессии на сервере (один раз на старте): /me, при 401 — refresh и повтор.
+  /// Истёкшая сессия (refresh отклонён или /me снова 401) очищается; сетевая ошибка токены не трогает.
+  Future<SessionCheck> verifySession() async {
+    try {
+      if (!await hasSession()) {
+        return const SessionCheck(SessionStatus.none);
+      }
+      try {
+        return SessionCheck(SessionStatus.valid, await me());
+      } on ApiException catch (e) {
+        if (e.status != 401) {
+          return const SessionCheck(SessionStatus.offline);
+        }
+      }
+      var refreshed = false;
+      try {
+        refreshed = await refresh();
+      } on DioException catch (e) {
+        if (e.response == null) {
+          return const SessionCheck(SessionStatus.offline);
+        }
+      }
+      if (refreshed) {
+        try {
+          return SessionCheck(SessionStatus.valid, await me());
+        } on ApiException catch (e) {
+          if (e.status != 401) {
+            return const SessionCheck(SessionStatus.offline);
+          }
+        }
+      }
+      await clearSession();
+      sessionExpiredNotice = true;
+      return const SessionCheck(SessionStatus.expired);
+    } catch (_) {
+      return const SessionCheck(SessionStatus.offline);
     }
   }
 
@@ -787,6 +881,11 @@ class ApiClient {
     return CatalogPage.fromJson(res.data as Map<String, dynamic>, SearchItem.fromJson);
   }
 
+  /// Отчёт о непойманном исключении клиента (`POST /api/v1/client-errors`, без авторизации).
+  Future<void> reportClientError(Map<String, Object?> report) async {
+    await _send(() => _dio.post('/api/v1/client-errors', data: report));
+  }
+
   /// Для расширений (админка): запрос через общий Dio с токеном и разбором ошибок API.
   Future<Response<dynamic>> send(Future<Response<dynamic>> Function(Dio dio) run) =>
       _send(() => run(_dio));
@@ -807,6 +906,19 @@ class ApiClient {
         'connection_failed',
         'Cannot reach API at ${_dio.options.baseUrl}',
       );
+    }
+    if (e.type == DioExceptionType.badCertificate) {
+      return ApiException(0, 'connection_failed', 'Bad TLS certificate at ${_dio.options.baseUrl}');
+    }
+    if (e.type == DioExceptionType.sendTimeout || e.type == DioExceptionType.receiveTimeout) {
+      return ApiException(0, 'timeout', 'API did not respond in time');
+    }
+    if (e.type == DioExceptionType.cancel) {
+      return ApiException(0, 'cancelled', 'Request cancelled');
+    }
+    // Нет ответа и неизвестная причина (обрыв соединения, ошибка XMLHttpRequest в вебе).
+    if (e.type == DioExceptionType.unknown && e.response == null) {
+      return ApiException(0, 'connection_failed', e.message ?? 'Request failed');
     }
     final retryAfter = _retryAfter(e.response);
     final data = e.response?.data;

@@ -289,6 +289,7 @@ app.MapOverrideEndpoints();
 app.MapQuotaEndpoints();
 MusicAntiBlur.Api.Admin.AdminEndpoints.MapAdminEndpoints(app);
 app.MapPlaybackEndpoints();
+app.MapClientErrorEndpoints();
 app.MapHub<PlaybackHub>("/hubs/playback");
 app.MapMetrics();
 

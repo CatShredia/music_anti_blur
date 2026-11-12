@@ -86,7 +86,7 @@ Idempotency records хранятся в PostgreSQL (`idempotency_records`). Тр
 - `GET /me` → `{ id, login, email, role, emailVerifiedAt, avatarUrl, avatarColor }`. `avatarColor` — hex из палитры сервера (всегда есть), `avatarUrl` — presign/CDN (TTL 1 час) или `null`. Буква аватара-заглушки — первая буква `login`, при его отсутствии `email`. Те же `avatarUrl`/`avatarColor` приходят в `user` ответов `/auth/*`.
 - `PUT /me/avatar` (multipart, поле `file`) → обновлённый `user`. Тот же контроль, что у обложки: jpeg/png по сигнатуре, до 5 МБ; иначе `400` с `errors.file`. Каждая загрузка пишет новый ключ, прежний объект ставится в `object_deletions`.
 - `DELETE /me/avatar` → обновлённый `user` (`avatarUrl: null`), объект ставится в `object_deletions`. Повтор безопасен.
-- `GET /me/devices` → активные сессии: `[{ deviceId, lastSeenAt, current }]`. `current` — устройство из заголовка `X-Device-Id`.
+- `GET /me/devices` → активные сессии: `[{ deviceId, lastSeenAt, current, name?, signedInAt?, ip? }]`. `current` — устройство из заголовка `X-Device-Id`. `name`, `signedInAt`, `ip` берутся из последнего успешного входа устройства в журнале входов (`null`, если запись уже удалена по retention). `name` строится из `User-Agent`: браузер → «Windows · Chrome»; нативный клиент шлёт `MusicAntiBlur/1.0 (<ОС>; <модель>)` → «HONOR X9b · Android 14».
 - `DELETE /me/devices/{deviceId}` → `204`, гасит все живые refresh этого устройства и после commit шлёт SignalR `AccessRevoked` `{ "deviceId" }` в группу пользователя. Клиент с этим `deviceId` сбрасывает локальную сессию и уходит на вход. Чужой или уже погашенный id → `404`. Если клиент не подключён к хабу, access-токен доживает до своего срока; refresh уже не действует.
 - `POST /auth/forgot-password { email }` → всегда одинаковый `200`; письмо только verified email.
 - `POST /auth/reset-password { code, newPassword }` → одной транзакцией consume, смена password, invalidate reset codes и revoke всех refresh. Сброс пароля **не** выключает 2FA.
@@ -392,6 +392,12 @@ Admin catalog использует идентичные routes/DTO под рол
 
 ---
 
+## 6.1. Отчёты клиента об ошибках
+
+`POST /api/v1/client-errors` (без авторизации; токен, если есть, даёт `UserId` в логе) → `202`. Тело: `{ app: "app"|"admin", source: "flutter"|"platform"|"zone"|"widget", message, stack?, platform?, route?, requestId? }`. Пустой `message` → `400 validation_failed`. Сервер обрезает `message` до 1000 символов, `stack` до 8000, остальные поля до 200, маскирует токены (`Bearer`, `access_token=` и т. п.), неизвестные `app`/`source` пишет как `unknown`. Отчёт уходит в лог уровня Warning (категория `MusicAntiBlur.ClientErrors`) и в метрику `mab_client_errors_total{app,source}`.
+
+Клиент (приложение и админка, [error_reporter.dart](../src/mobile/lib/errors/error_reporter.dart)) шлёт непойманные исключения Flutter и платформы. Ожидаемые ошибки API (нет сети, 4xx) не отправляются, 5xx отправляются с `requestId`. Одинаковая ошибка уходит не чаще раза в минуту, не больше 20 отчётов за сессию. Пользователь видит тост с понятным текстом ([error_text.dart](../src/mobile/lib/errors/error_text.dart)); для кода ошибки, неизвестного клиенту, текст выбирается по HTTP-статусу. Вместо красного экрана ошибки сборки виджета показывается заглушка «Не удалось показать этот блок».
+
 ## 7. Rate limits
 
 | Группа | Лимит MVP |
@@ -414,6 +420,7 @@ Admin catalog использует идентичные routes/DTO под рол
 | управление 2FA (`/me/2fa/*`) | 10/15 мин/user |
 | bind email/login (`/me/identifiers/*`) | 5/час/user |
 | «Это не я» | 10/час/user |
+| отчёт клиента об ошибке (`/client-errors`) | 30/мин/IP |
 
 Все отказы — `429 rate_limited` с `Retry-After` в секундах. IP берётся из соединения. `X-Forwarded-For` учитывается только от прокси из `ForwardedHeaders__KnownProxies` (через запятую); пустой список — заголовок игнорируется, подделать IP нельзя.
 

@@ -39,6 +39,9 @@ public static class AppMetrics
     private static readonly Counter<long> QuotaRejections =
         Meter.CreateCounter<long>("mab_quota_rejections", description: "Private uploads rejected by the quota.");
 
+    private static readonly Counter<long> ClientErrors =
+        Meter.CreateCounter<long>("mab_client_errors", description: "Uncaught client exceptions reported by app and source.");
+
     static AppMetrics()
     {
         Meter.CreateObservableGauge("mab_hangfire_jobs", ObserveHangfire, description: "Hangfire jobs by state.");
@@ -66,6 +69,9 @@ public static class AppMetrics
 
     public static void RateLimitHit(string scope) =>
         RateLimited.Add(1, new KeyValuePair<string, object?>("scope", scope));
+
+    public static void ClientErrorReported(string app, string source) =>
+        ClientErrors.Add(1, new KeyValuePair<string, object?>("app", app), new KeyValuePair<string, object?>("source", source));
 
     public static void QuotaRejected() => QuotaRejections.Add(1);
 

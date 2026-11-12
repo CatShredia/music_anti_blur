@@ -127,7 +127,7 @@ void main() {
     testWidgets('error shows RequestId and retry', (t) async {
       var retries = 0;
       await t.pumpWidget(host(AsyncView<int>(data: null, error: ApiException(500, 'boom', 'boom', requestId: 'rid-42'), onRetry: () => retries++, builder: (_) => const Text('data'))));
-      expect(find.text('500 boom'), findsOneWidget);
+      expect(find.text('Ошибка на сервере. Попробуйте позже.'), findsOneWidget);
       expect(find.text('RequestId: rid-42'), findsOneWidget);
       await t.tap(find.text('Повторить'));
       expect(retries, 1);

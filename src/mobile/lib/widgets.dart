@@ -1,3 +1,4 @@
+import 'errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -37,12 +38,12 @@ class FormFeedback {
         banner: error.useBanner ? error.localizedMessage : null,
       );
     }
-    return FormFeedback(banner: '$error');
+    return FormFeedback(banner: errorText(error));
   }
 }
 
 void showVizeError(BuildContext context, Object error) {
-  final text = error is ApiException ? error.localizedMessage : '$error';
+  final text = errorText(error);
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 

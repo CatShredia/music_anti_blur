@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
 import '../../settings/theme_controller.dart';
+import '../import_manager.dart';
 
 /// Пускает внутрь только роль `admin`: без сессии отправляет на вход, обычному пользователю показывает 403.
 class AdminGate extends StatefulWidget {
@@ -19,28 +20,38 @@ class AdminGate extends StatefulWidget {
 }
 
 class _AdminGateState extends State<AdminGate> {
-  late final Future<UserDto?> _me = _load();
+  late final Future<SessionCheck> _me = widget.api.verifySession();
 
-  Future<UserDto?> _load() async {
-    if (!await widget.api.hasSession()) {
-      return null;
-    }
-    try {
-      return await widget.api.me();
-    } on ApiException {
-      return null;
-    }
+  Future<void> _retry() async {
+    setState(() => _meRetry = widget.api.verifySession());
   }
+
+  Future<SessionCheck>? _meRetry;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<UserDto?>(
-      future: _me,
+    return FutureBuilder<SessionCheck>(
+      future: _meRetry ?? _me,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
-        final user = snap.data;
+        final check = snap.data ?? const SessionCheck(SessionStatus.offline);
+        if (check.status == SessionStatus.offline) {
+          return Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Сервер недоступен', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: _retry, child: const Text('Повторить')),
+                ],
+              ),
+            ),
+          );
+        }
+        final user = check.user;
         if (user == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) {
@@ -101,7 +112,7 @@ int adminNavIndex(String location) {
 }
 
 class AdminShell extends StatefulWidget {
-  const AdminShell({super.key, required this.api, required this.location, required this.child, this.themeController});
+  const AdminShell({super.key, required this.api, required this.location, required this.child, this.themeController, this.importManager});
 
   final ApiClient api;
   final String location;
@@ -109,6 +120,9 @@ class AdminShell extends StatefulWidget {
 
   /// Переключатель темы внизу rail (если задан).
   final ThemeController? themeController;
+
+  /// Фоновый импорт: индикатор в rail и подтверждение выхода во время передачи файлов.
+  final ImportManager? importManager;
 
   @override
   State<AdminShell> createState() => _AdminShellState();
@@ -168,10 +182,27 @@ class _AdminShellState extends State<AdminShell> {
                       ),
                       if (controller != null)
                         SizedBox(width: 216, child: FittedBox(fit: BoxFit.scaleDown, child: ThemeModeSelector(controller: controller))),
+                      if (widget.importManager != null) ImportIndicator(manager: widget.importManager!),
                       TextButton.icon(
                         icon: const Icon(Icons.logout),
                         label: const Text('Выйти'),
                         onPressed: () async {
+                          final manager = widget.importManager;
+                          final pending = manager?.pendingTransfers ?? 0;
+                          if (pending > 0) {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text('Идёт загрузка $pending треков. Выйти и отменить?'),
+                                actions: [
+                                  TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Остаться')),
+                                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Выйти и отменить')),
+                                ],
+                              ),
+                            );
+                            if (ok != true) return;
+                            manager!.cancelAll();
+                          }
                           await widget.api.logout();
                           if (context.mounted) {
                             context.go('/login');
@@ -188,6 +219,48 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(child: widget.child),
         ],
       ),
+    );
+  }
+}
+
+/// Значок фонового импорта в rail: прогресс и число задач в очереди; клик ведёт в «Импорт».
+class ImportIndicator extends StatelessWidget {
+  const ImportIndicator({super.key, required this.manager});
+
+  final ImportManager manager;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) {
+        if (!manager.hasActivity) return const SizedBox.shrink();
+        final queued = manager.queuedCount;
+        final scheme = Theme.of(context).colorScheme;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            key: const ValueKey('import-indicator'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => context.go('/admin/import'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(value: manager.progress, strokeWidth: 3, color: scheme.primary),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(queued > 0 ? 'Импорт · в очереди: $queued' : 'Импорт идёт'),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

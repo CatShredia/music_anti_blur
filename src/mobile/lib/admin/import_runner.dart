@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import '../api/api_client.dart';
+import '../errors/error_text.dart';
 import '../catalog/catalog_models.dart';
 import 'admin_api.dart';
 import 'folder_parser.dart';
@@ -37,13 +38,8 @@ class ImportItem {
       state == ImportState.creating || state == ImportState.uploading || state == ImportState.processing;
 }
 
-String describeError(Object e) {
-  if (e is ApiException) {
-    final fields = e.fieldCodes.entries.map((f) => '${f.key}: ${f.value}').join(', ');
-    return fields.isEmpty ? '${e.status} ${e.code}' : '${e.status} ${e.code} ($fields)';
-  }
-  return '$e';
-}
+/// Текст ошибки для админки: понятная фраза и ошибки полей.
+String describeError(Object e) => errorTextDetailed(e);
 
 /// Вызовы API, нужные раннеру (выделены ради тестов с фейком).
 abstract class ImportApi {
@@ -66,7 +62,7 @@ class ApiImportApi implements ImportApi {
     final out = <({String id, String name})>[];
     String? cursor;
     do {
-      final page = await api.listArtists(cursor: cursor, limit: 100);
+      final page = await api.listArtists(cursor: cursor, limit: 50);
       out.addAll([for (final a in page.items) (id: a.id, name: a.name)]);
       cursor = page.nextCursor;
     } while (cursor != null);

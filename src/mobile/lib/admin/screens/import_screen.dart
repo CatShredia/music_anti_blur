@@ -13,26 +13,24 @@ import '../../theme.dart';
 import '../folder_parser.dart';
 import '../folder_picker.dart';
 import '../import_eta.dart';
+import '../import_manager.dart';
 import '../import_runner.dart';
 
 // ---------------------------------------------------------------- bulk import
 
 class AdminImportScreen extends StatefulWidget {
-  const AdminImportScreen({super.key, required this.api});
+  const AdminImportScreen({super.key, required this.api, required this.manager});
 
   final ApiClient api;
+
+  /// Долгоживущий сервис: состояние задач переживает уход с экрана.
+  final ImportManager manager;
 
   @override
   State<AdminImportScreen> createState() => _AdminImportScreenState();
 }
 
 class _AdminImportScreenState extends State<AdminImportScreen> {
-  late final ImportRunner _runner = ImportRunner(ApiImportApi(widget.api));
-  List<ParsedAlbum> _albums = [];
-  List<ImportItem> _items = [];
-  bool _running = false;
-  bool _checking = false;
-
   Future<void> _pick() async {
     List<PickedFile> files;
     if (folderPickSupported) {
@@ -46,24 +44,89 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
     }
     if (files.isEmpty || !mounted) return;
     final albums = parseAlbums(files);
-    setState(() {
-      _albums = albums;
-      _items = _runner.plan(albums);
-    });
     if (albums.isEmpty) {
       adminToast(context, 'Аудиофайлов не найдено');
       return;
     }
-    await _detect();
+    final job = widget.manager.add(albums);
+    await widget.manager.detect(job);
   }
 
-  Future<void> _detect() async {
-    setState(() => _checking = true);
-    await _runner.detectDuplicates(_albums);
-    if (mounted) setState(() => _checking = false);
+  @override
+  Widget build(BuildContext context) {
+    final manager = widget.manager;
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) {
+        final jobs = manager.jobs;
+        final ordered = [
+          ...jobs.where((j) => j.running),
+          ...jobs.where((j) => j.queued),
+          ...jobs.where((j) => !j.locked),
+        ];
+        return AdminPage(
+          title: 'Импорт альбомов',
+          actions: [
+            FilledButton.icon(
+              onPressed: _pick,
+              icon: const Icon(Icons.add),
+              label: const Text('Новая загрузка'),
+            ),
+            if (jobs.any((j) => !j.locked && j.finished))
+              OutlinedButton(onPressed: manager.removeFinished, child: const Text('Убрать завершённые')),
+          ],
+          child: jobs.isEmpty
+              ? const Text(
+                  'Нажмите «Новая загрузка» и выберите папку: «Исполнитель/Альбом/01 - Трек.mp3», обложка cover.jpg рядом. '
+                  'Без папки исполнителя берётся шаблон имени «Исполнитель - Название». '
+                  'Названия берутся из имён файлов, теги не читаются. '
+                  'Загрузки идут в фоне, по одной; можно добавлять новые и переходить на другие экраны.',
+                )
+              : ListView(
+                  children: [
+                    if (manager.pendingTransfers == 0 && manager.hasActivity)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text('Файлы переданы, обработку можно не ждать.', key: ValueKey('import-files-sent')),
+                      ),
+                    for (final job in ordered)
+                      _JobCard(key: ValueKey('import-job-${job.id}'), api: widget.api, manager: manager, job: job),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+}
+
+/// Карточка задачи импорта: группы по исполнителям, неопределённые, дубли, ETA, ✕, обложка.
+class _JobCard extends StatefulWidget {
+  const _JobCard({super.key, required this.api, required this.manager, required this.job});
+
+  final ApiClient api;
+  final ImportManager manager;
+  final ImportJob job;
+
+  @override
+  State<_JobCard> createState() => _JobCardState();
+}
+
+class _JobCardState extends State<_JobCard> {
+  ImportJob get _job => widget.job;
+  ImportRunner get _runner => _job.runner;
+  List<ParsedAlbum> get _albums => _job.albums;
+  List<ImportItem> get _items => _job.items;
+  bool get _running => _job.running;
+  bool get _queued => _job.queued;
+  bool get _checking => _job.checking;
+  bool get _started => _job.started;
+
+  void _refresh() {
+    widget.manager.changed();
+    if (mounted) setState(() {});
   }
 
-  bool get _started => _items.any((i) => i.state != ImportState.waiting);
+  Future<void> _detect() => widget.manager.detect(_job);
 
   List<ParsedAlbum> get _undefined => [for (final a in _albums) if (!a.hasArtist) a];
 
@@ -84,33 +147,20 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
       jpeg = await pickAndEditCover(context, albumTitle: album.title, confirmLabel: 'Использовать');
     }
     if (jpeg == null || !mounted) return;
-    setState(() => album.cover = coverAsPickedFile(jpeg!));
+    album.cover = coverAsPickedFile(jpeg);
+    _refresh();
   }
 
   Future<void> _start() async {
     if (!await _confirmRun() || !mounted) return;
-    setState(() => _checking = true);
-    await _runner.detectDuplicates(_albums);
-    if (!mounted) return;
-    setState(() {
-      _checking = false;
-      _items = _runner.plan(_albums);
-    });
-    await _run();
-  }
-
-  Future<void> _run() async {
-    setState(() => _running = true);
-    await _runner.run(_items, () {
-      if (mounted) setState(() {});
-    });
-    if (mounted) setState(() => _running = false);
+    await widget.manager.enqueue(_job);
   }
 
   void _assignArtist(ParsedAlbum album, String name) {
     final value = name.trim();
     if (value.isEmpty) return;
-    setState(() => album.artist = value);
+    album.artist = value;
+    _refresh();
     unawaited(_detect());
   }
 
@@ -118,101 +168,117 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
   void _cancelTrack(ImportItem item) {
     if (_running) {
       _runner.cancelItem(item);
-      setState(() {});
+      _refresh();
       return;
     }
-    setState(() {
-      item.album.tracks.remove(item.track);
-      _items.remove(item);
-      if (item.album.tracks.isEmpty) _albums.remove(item.album);
-    });
+    item.album.tracks.remove(item.track);
+    _items.remove(item);
+    if (item.album.tracks.isEmpty) _albums.remove(item.album);
+    if (_albums.isEmpty) widget.manager.remove(_job);
+    _refresh();
   }
 
   void _excludeAlbum(ParsedAlbum album) {
     if (_running) {
       _runner.cancelAlbum(album);
-      setState(() {});
+      _refresh();
       return;
     }
-    setState(() {
-      _albums.remove(album);
-      _items.removeWhere((i) => i.album == album);
-    });
+    _albums.remove(album);
+    _items.removeWhere((i) => i.album == album);
+    if (_albums.isEmpty) widget.manager.remove(_job);
+    _refresh();
+  }
+
+  String get _status {
+    if (_running) return 'идёт';
+    if (_queued) return 'в очереди';
+    if (_job.finished) return 'завершена';
+    if (_started) return 'остановлена';
+    return 'не запущена';
   }
 
   @override
   Widget build(BuildContext context) {
     final started = _started;
-    final resumable = _items.where((i) => i.resumable).length;
-    final failed = _items.where((i) => i.state == ImportState.failed).length;
-    final done = _items.where((i) => i.state == ImportState.done).length;
+    final resumable = _job.resumable;
     final undefined = _undefined;
     final blocked = undefined.isNotEmpty;
     final scheme = Theme.of(context).colorScheme;
     final overall = _running ? formatEta(_runner.overallEta()) : null;
+    final tip = blocked ? 'Укажите исполнителя или исключите треки из блока «Не определён исполнитель»' : '';
 
     final defined = <String, List<ParsedAlbum>>{};
     for (final a in _albums.where((a) => a.hasArtist)) {
       defined.putIfAbsent(a.artist!.trim(), () => []).add(a);
     }
 
-    return AdminPage(
-      title: 'Импорт альбомов',
-      actions: [
-        OutlinedButton.icon(
-          onPressed: _running ? null : _pick,
-          icon: const Icon(Icons.folder_open),
-          label: Text(folderPickSupported ? 'Выбрать папку' : 'Выбрать файлы'),
-        ),
-        if (_albums.isNotEmpty && !started)
-          Tooltip(
-            message: blocked ? 'Укажите исполнителя или исключите треки из блока «Не определён исполнитель»' : '',
-            child: FilledButton(
-              onPressed: _running || _checking || blocked ? null : _start,
-              child: const Text('Запустить'),
-            ),
-          ),
-        if (started && resumable > 0 && !_running)
-          Tooltip(
-            message: blocked ? 'Укажите исполнителя или исключите треки из блока «Не определён исполнитель»' : '',
-            child: FilledButton(
-              onPressed: blocked
-                  ? null
-                  : () async {
-                      if (await _confirmRun() && mounted) await _run();
-                    },
-              child: Text('Продолжить ($resumable)'),
-            ),
-          ),
-        if (_running) FilledButton.tonal(onPressed: _runner.cancel, child: const Text('Остановить')),
-      ],
-      child: _albums.isEmpty
-          ? const Text(
-              'Выберите папку: «Исполнитель/Альбом/01 - Трек.mp3», обложка cover.jpg рядом. '
-              'Без папки исполнителя берётся шаблон имени «Исполнитель - Название». '
-              'Названия берутся из имён файлов, теги не читаются.',
-            )
-          : ListView(
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                if (started)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'Готово: $done из ${_items.length}, ошибок: $failed'
-                      '${overall == null ? '' : ' · осталось: $overall'}',
+                Expanded(
+                  child: Text(
+                    'Загрузка #${_job.id} · альбомов: ${_albums.length}, треков: ${_items.length} · $_status',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (!started && !_queued && !_running)
+                  Tooltip(
+                    message: tip,
+                    child: FilledButton(
+                      onPressed: _checking || blocked ? null : _start,
+                      child: const Text('Запустить'),
                     ),
                   ),
-                if (_checking) const LinearProgressIndicator(),
-                if (undefined.isNotEmpty) _undefinedBlock(undefined, scheme),
-                for (final e in defined.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12, bottom: 4),
-                    child: Text(e.key, style: Theme.of(context).textTheme.titleMedium),
+                if (started && resumable > 0 && !_running && !_queued)
+                  Tooltip(
+                    message: tip,
+                    child: FilledButton(
+                      onPressed: blocked
+                          ? null
+                          : () async {
+                              if (await _confirmRun() && mounted) await widget.manager.enqueue(_job);
+                            },
+                      child: Text('Продолжить ($resumable)'),
+                    ),
                   ),
-                  for (final album in e.value) _albumCard(album, scheme),
-                ],
+                if (_running)
+                  FilledButton.tonal(onPressed: () => widget.manager.cancel(_job), child: const Text('Остановить')),
+                if (_queued)
+                  OutlinedButton(onPressed: () => widget.manager.cancel(_job), child: const Text('Убрать из очереди')),
+                IconButton(
+                  tooltip: 'Исключить загрузку',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => widget.manager.remove(_job),
+                ),
               ],
             ),
+            if (started)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Готово: ${_job.done} из ${_items.length}, ошибок: ${_job.failed}'
+                  '${overall == null ? '' : ' · осталось: $overall'}',
+                ),
+              ),
+            if (_checking) const LinearProgressIndicator(),
+            if (undefined.isNotEmpty) _undefinedBlock(undefined, scheme),
+            for (final e in defined.entries) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 4),
+                child: Text(e.key, style: Theme.of(context).textTheme.titleMedium),
+              ),
+              for (final album in e.value) _albumCard(album, scheme),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -243,7 +309,7 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
 
   Widget _albumCard(ParsedAlbum album, ColorScheme scheme, {bool undefinedBlock = false}) {
     final items = _items.where((i) => i.album == album).toList();
-    final editable = !_running && !_started;
+    final editable = !_job.locked && !_started;
     final existing = album.existing;
     return Card(
       child: Padding(
@@ -318,7 +384,7 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
                         ButtonSegment(value: DuplicateMode.addMissing, label: Text('Добавить недостающие треки')),
                       ],
                       selected: {album.duplicateMode},
-                      onSelectionChanged: editable ? (s) => setState(() => album.duplicateMode = s.first) : null,
+                      onSelectionChanged: editable ? (s) { album.duplicateMode = s.first; _refresh(); } : null,
                     ),
                   ],
                 ),
@@ -334,7 +400,7 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
     final eta = _running && (item.state == ImportState.uploading || item.state == ImportState.processing)
         ? 'осталось ${formatEta(_runner.itemEta(item))}'
         : null;
-    final canCancel = !_started || (_running && item.state != ImportState.done && item.state != ImportState.skipped);
+    final canCancel = (!_started && !_queued) || (_running && item.state != ImportState.done && item.state != ImportState.skipped);
     return ListTile(
       dense: true,
       leading: Text('${item.track.number}'),

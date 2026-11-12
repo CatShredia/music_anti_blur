@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,7 +12,7 @@ import 'catalog_screens.dart';
 import 'discovery_api.dart';
 import 'home_widgets.dart';
 
-String _errorText(Object e) => e is ApiException ? e.localizedMessage : '$e';
+String _errorText(Object e) => errorText(e);
 
 /// Жанры чипами; нажатие открывает страницу жанра.
 class GenreChips extends StatelessWidget {

@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -63,7 +64,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
         _loadingMore = false;
       });

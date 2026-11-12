@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import '../widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +16,7 @@ import 'deep_link.dart';
 import 'library_api.dart';
 import 'library_models.dart';
 
-String _errorText(Object e) => e is ApiException ? e.localizedMessage : '$e';
+String _errorText(Object e) => errorText(e);
 
 // ---------------------------------------------------------------------------
 // Коллаж обложек

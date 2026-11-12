@@ -11,6 +11,22 @@ public static class LoginNotice
         }
 
         var ua = userAgent;
+        // Наше приложение: «MusicAntiBlur/1.0 (Android 14; HONOR X9b)» → «HONOR X9b · Android 14».
+        if (ua.StartsWith("MusicAntiBlur", StringComparison.OrdinalIgnoreCase))
+        {
+            var open = ua.IndexOf('(');
+            var close = ua.LastIndexOf(')');
+            if (open >= 0 && close > open + 1)
+            {
+                var parts = ua[(open + 1)..close].Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                var text = string.Join(" · ", parts.Reverse());
+                if (text.Length > 0)
+                {
+                    return text.Length > 80 ? text[..80] : text;
+                }
+            }
+        }
+
         string? os = null;
         if (ua.Contains("Android", StringComparison.OrdinalIgnoreCase)) os = "Android";
         else if (ua.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || ua.Contains("iPad", StringComparison.OrdinalIgnoreCase)) os = "iOS";

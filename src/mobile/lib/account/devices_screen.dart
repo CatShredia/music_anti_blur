@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -46,7 +47,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }
@@ -59,7 +60,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
     return '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')} $hh:$mm';
   }
 
-  String _label(String id) => id.length <= 8 ? id : id.substring(0, 8);
 
   Future<void> _revoke(DeviceSession device) async {
     final ok = await showDialog<bool>(
@@ -70,7 +70,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         content: Text(
           device.current
               ? 'Сессия на этом телефоне или компьютере будет закрыта.'
-              : 'Устройство ${_label(device.deviceId)} выйдет из аккаунта.',
+              : '${deviceTitle(device)} выйдет из аккаунта.',
           style: TextStyle(color: context.vize.accentMuted),
         ),
         actions: [
@@ -152,14 +152,24 @@ class _DevicesScreenState extends State<DevicesScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          device.current ? 'Это устройство' : 'Устройство ${_label(device.deviceId)}',
+                                          deviceTitle(device),
                                           style: Theme.of(context).textTheme.titleMedium,
                                         ),
+                                        if (device.current)
+                                          Text('Это устройство', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13)),
                                         const SizedBox(height: 2),
                                         Text(
-                                          _when(device.lastSeenAt),
+                                          [
+                                            if (device.signedInAt != null) 'Вход ${_when(device.signedInAt!)}',
+                                            'Активность ${_when(device.lastSeenAt)}',
+                                          ].join(' · '),
                                           style: TextStyle(color: context.vize.accentMuted, fontSize: 13),
                                         ),
+                                        if (device.ip != null)
+                                          Text(
+                                            'IP ${device.ip}',
+                                            style: TextStyle(color: context.vize.accentMuted, fontSize: 12),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -180,4 +190,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
     );
   }
+}
+
+/// Название устройства: из журнала входов, иначе короткий идентификатор.
+String deviceTitle(DeviceSession device) {
+  final name = device.name;
+  if (name != null && name.isNotEmpty) {
+    return name;
+  }
+  final id = device.deviceId;
+  return 'Устройство ${id.length <= 8 ? id : id.substring(0, 8)}';
 }

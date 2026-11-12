@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -218,7 +219,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e is ApiException ? e.localizedMessage : '$e');
+        setState(() => _error = errorText(e));
       }
     }
   }
@@ -723,7 +724,7 @@ class _LoginHistoryScreenState extends State<LoginHistoryScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e is ApiException ? e.localizedMessage : '$e';
+          _error = errorText(e);
           _loading = false;
         });
       }

@@ -8,10 +8,12 @@ import 'account/devices_screen.dart';
 import 'account/security_models.dart';
 import 'account/two_factor_screens.dart';
 import 'api/api_client.dart';
+import 'api/client_user_agent.dart';
 import 'catalog/catalog_screens.dart';
 import 'catalog/discovery_screens.dart';
 import 'account/auth_layout.dart';
 import 'catalog/history_screen.dart';
+import 'errors/error_reporter.dart';
 import 'settings/profile_widgets.dart';
 import 'library/deep_link.dart';
 import 'library/library_screens.dart';
@@ -27,7 +29,8 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final api = ApiClient();
+  final api = ApiClient()..userAgent = await clientUserAgent();
+  final reporter = ErrorReporter(app: 'app', sink: api.reportClientError)..install();
   final handler = await createMusicAudioHandler();
   final player = PlayerController(api, handler: handler);
   try {
@@ -41,6 +44,7 @@ Future<void> main() async {
       api: api,
       player: player,
       themeController: themeController,
+      errorReporter: reporter,
     ),
   );
 }
@@ -51,7 +55,11 @@ class MusicAntiBlurApp extends StatelessWidget {
     required this.api,
     this.player,
     ThemeController? themeController,
+    ErrorReporter? errorReporter,
   }) : themeController = themeController ?? ThemeController() {
+    errorReporter
+      ?..messengerKey = _messengerKey
+      ..route = () => _router.state.uri.path;
     player?.onLocalSessionRevoked = () {
       _messengerKey.currentState?.showSnackBar(
         const SnackBar(content: Text('Доступ этого устройства отозван')),
@@ -74,8 +82,8 @@ class MusicAntiBlurApp extends StatelessWidget {
       if (link == null) {
         return null;
       }
-      return api.hasSession().then((ok) {
-        if (ok) {
+      return api.startupCheck().then((check) {
+        if (check.status == SessionStatus.valid || check.status == SessionStatus.offline) {
           return null;
         }
         PendingLink.set(link);
@@ -294,15 +302,19 @@ class _LoginScreenState extends State<LoginScreen> {
   String _type = 'login';
   bool _busy = false;
   FormFeedback _feedback = FormFeedback.empty;
+  bool _expired = false;
 
   @override
   void initState() {
     super.initState();
     widget.api
-        .hasSession()
-        .then((ok) {
-          if (ok && mounted) {
+        .startupCheck()
+        .then((check) {
+          if (!mounted) return;
+          if (check.status == SessionStatus.valid || check.status == SessionStatus.offline) {
             context.go(PendingLink.take() ?? '/home');
+          } else if (widget.api.takeSessionExpiredNotice()) {
+            setState(() => _expired = true);
           }
         })
         .catchError((_) {});
@@ -321,6 +333,8 @@ class _LoginScreenState extends State<LoginScreen> {
       title: 'Вход',
       showLogo: true,
       children: [
+        if (_expired && _feedback.banner == null)
+          const VizeFormBanner(message: 'Сессия истекла, войдите снова'),
         if (_feedback.banner != null)
           VizeFormBanner(message: _feedback.banner!),
         IdentifierTypeField(
