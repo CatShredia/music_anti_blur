@@ -76,7 +76,7 @@ bash devops/start.sh api     # local без Flutter
 
 Алиасы: `deploy` / `2` = publish; `dual` / `3` = chrome + emulator; `api` / `4` = local без устройств.
 
-Если выбран USB — скрипт печатает LAN IP и делает `adb reverse` 5080/9000. APK по умолчанию ходит на `http://10.0.2.2:5080` (эмулятор); для телефона: `--dart-define=API_BASE_URL=http://<LAN-IP>:5080` или reverse → `http://127.0.0.1:5080`. Нужны порты **5080** и **9000**.
+Если выбран USB — скрипт печатает LAN IP и делает `adb reverse` 5080/9000. APK по умолчанию ходит на `http://10.0.2.2:5080` (эмулятор); для телефона: `--dart-define=API_BASE_URL=http://<LAN-IP>:5080` или reverse → `http://127.0.0.1:5080`. Нужны порты **5080** и **9000**. Если телефон выбран как устройство для `flutter run`, скрипт старта сам делает `adb -s <id> reverse` 5080/9000 и запускает его с `--dart-define=API_BASE_URL=http://127.0.0.1:5080`.
 
 Публикация — Release/Production API на этой же машине. Отдельного Kubernetes/образа API ещё нет.
 

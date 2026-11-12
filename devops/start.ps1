@@ -13,12 +13,17 @@
 .PARAMETER Device1
 .PARAMETER Device2
   chrome | windows | emulator | none | concrete flutter device id
+
+.PARAMETER Last
+  Alias -LastRun. Run the last configuration without asking (answers Y).
 #>
 param(
     [string]$Mode = "",
     [string]$Lang = "",
     [string]$Device1 = "",
-    [string]$Device2 = ""
+    [string]$Device2 = "",
+    [Alias("LastRun")]
+    [switch]$Last
 )
 
 $ErrorActionPreference = "Stop"
@@ -106,6 +111,7 @@ $script:Messages = @{
         seed_skip             = "Импорт no_commit/music пропущен."
         seed_fail             = "Импорт no_commit/music завершился с кодом {0}."
         replay_ask            = "Запустить конфигурацию с прошлого раза"
+        replay_missing        = "Прошлой конфигурации нет: -Last пропущен."
         replay_summary        = "Прошлый запуск: {0}. Устройства: {1}, {2}. Импорт музыки: {3}."
         replay_summary_publish = "Прошлый запуск: публикация (сервер без Flutter)."
         replay_seed_yes       = "да"
@@ -216,6 +222,7 @@ $script:Messages = @{
         seed_skip             = "Skipping no_commit/music import."
         seed_fail             = "no_commit/music import exited with code {0}."
         replay_ask            = "Run the last configuration"
+        replay_missing        = "No previous configuration: -Last ignored."
         replay_summary        = "Last run: {0}. Devices: {1}, {2}. Music import: {3}."
         replay_summary_publish = "Last run: publish (server, no Flutter)."
         replay_seed_yes       = "yes"
@@ -1130,6 +1137,26 @@ function Invoke-FlutterPubGet {
     }
 }
 
+# Подключённое по adb Android-устройство, не эмулятор.
+function Test-UsbAndroid([string]$Id) {
+    if ($Id -like 'emulator-*' -or -not (Get-Command adb -ErrorAction SilentlyContinue)) {
+        return $false
+    }
+    $lines = Invoke-NativeStdout "adb" @("devices")
+    return [bool](@($lines | Where-Object { $_ -match ('^' + [regex]::Escape($Id) + '\tdevice$') }).Count)
+}
+
+function Invoke-AdbReverseFor([string]$Id) {
+    [void](Invoke-NativeStdout "adb" @("-s", $Id, "reverse", "tcp:5080", "tcp:5080"))
+    $first = $LASTEXITCODE
+    [void](Invoke-NativeStdout "adb" @("-s", $Id, "reverse", "tcp:9000", "tcp:9000"))
+    if ($first -ne 0 -or $LASTEXITCODE -ne 0) {
+        Write-Warn (T "adb_reverse_fail")
+        return
+    }
+    Write-Info (T "adb_reverse_ok")
+}
+
 function Start-FlutterDev {
     param([string[]]$DeviceIds = @())
 
@@ -1149,7 +1176,13 @@ function Start-FlutterDev {
         }
         Write-Info (T "flutter_start" @($id))
         $safe = $id -replace '[^\w.-]', '-'
-        Start-FlutterWindow -Title "Music Anti Blur — Flutter ($id)" -DeviceId $id -PidName "flutter-$slot-$safe.pid" -RunPubGet $false
+        $extra = ""
+        if (Test-UsbAndroid $id) {
+            # Реальный телефон по USB не видит 10.0.2.2: пробрасываем порты и ходим на 127.0.0.1.
+            Invoke-AdbReverseFor $id
+            $extra = "--dart-define=API_BASE_URL=http://127.0.0.1:5080"
+        }
+        Start-FlutterWindow -Title "Music Anti Blur — Flutter ($id)" -DeviceId $id -PidName "flutter-$slot-$safe.pid" -RunPubGet $false -ExtraArgs $extra
     }
 }
 
@@ -1369,7 +1402,10 @@ $script:ReplayDevice2 = "none"
 $script:ReplaySeed = $true
 $lastStart = Get-LastStart
 $explicitArgs = [bool]($Mode -or $Lang -or $Device1 -or $Device2)
-if ($lastStart -and -not $explicitArgs) {
+if ($Last -and -not $lastStart) {
+    Write-Warn (T "replay_missing")
+}
+if ($lastStart -and ($Last -or -not $explicitArgs)) {
     $savedLang = [string]$lastStart["lang"]
     if ($savedLang -in @("en", "ru")) {
         $script:UiLang = $savedLang
@@ -1386,7 +1422,11 @@ if ($lastStart -and -not $explicitArgs) {
             $shown2 = if ($lastStart["device2"]) { [string]$lastStart["device2"] } else { "none" }
             Write-Info (T "replay_summary" @([string]$lastStart["kind"], $shown1, $shown2, $seedWord))
         }
-        $acceptReplay = Confirm-Yes (T "replay_ask")
+        if ($Last) {
+            Write-Host "$(T "replay_ask") [Y/N]: Y"
+        } else {
+            $acceptReplay = Confirm-Yes (T "replay_ask")
+        }
     }
     if ($acceptReplay) {
         $script:UseReplay = $true

@@ -105,6 +105,37 @@ stop_flutter() {
   done
   stop_pattern "flutter-run" "Flutter"
   stop_pattern "flutter run" "Flutter"
+  stop_pattern "flutter_tools.snapshot run" "Flutter"
+  stop_flutter_port 8090 "веб-админка"
+  stop_flutter_windows
+}
+
+# Освобождает порт, только если его держит dart/flutter.
+stop_flutter_port() {
+  local port="$1"
+  local label="$2"
+  local pids="" pid name
+  if command -v lsof >/dev/null 2>&1; then
+    pids="$(lsof -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+  fi
+  for pid in $pids; do
+    name="$(ps -p "$pid" -o comm= 2>/dev/null || true)"
+    case "$name" in
+      *dart*|*flutter*) stop_pid_tree "$pid" "$label" ;;
+    esac
+  done
+}
+
+# Git Bash на Windows: pgrep/lsof нет, а dartvm и окна Flutter — нативные процессы.
+stop_flutter_windows() {
+  command -v powershell.exe >/dev/null 2>&1 || return 0
+  command -v pgrep >/dev/null 2>&1 && return 0
+  powershell.exe -NoProfile -Command '
+    $ids = @()
+    $ids += Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -match "flutter(\.bat)? run" -or $_.CommandLine -match "flutter_tools\.snapshot.*\srun\s" -or $_.CommandLine -match "Music Anti Blur") -and $_.CommandLine -notmatch "MusicAntiBlur\.Api" } | ForEach-Object { [int]$_.ProcessId }
+    $ids += Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName -match "^(dart|flutter)" } | ForEach-Object { [int]$_.OwningProcess }
+    foreach ($id in ($ids | Select-Object -Unique)) { if ($id -ne $PID) { Write-Host "Stopping Flutter process $id"; cmd.exe /c "taskkill /PID $id /T /F >nul 2>&1" | Out-Null } }
+  ' || warn "Не удалось остановить Flutter через PowerShell, продолжаем."
 }
 
 resolve_adb() {

@@ -80,12 +80,28 @@ function Stop-Api {
     Stop-CommandMatch "MusicAntiBlur\.Api" "API"
 }
 
+# Освобождает порт, только если его держит dart/flutter (веб-сервер flutter run).
+function Stop-FlutterPort([int]$Port, [string]$Label) {
+    $owners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique)
+    foreach ($owner in $owners) {
+        $proc = Get-Process -Id $owner -ErrorAction SilentlyContinue
+        if ($proc -and $proc.ProcessName -match '^(dart|dartvm|dartaotruntime|flutter)') {
+            Write-Info "Останавливаем процесс $owner ($($proc.ProcessName), $Label, порт $Port)..."
+            Stop-PidTree ([int]$owner)
+        }
+    }
+}
+
 function Stop-Flutter {
     Get-ChildItem -Path $RunDir -Filter "flutter*.pid" -ErrorAction SilentlyContinue | ForEach-Object {
         Stop-PidFile $_.FullName "Flutter"
     }
-    Stop-CommandMatch "Music Anti Blur — Flutter" "Flutter"
+    Stop-CommandMatch "Music Anti Blur — (Flutter|Admin web)" "Flutter"
     Stop-CommandMatch "flutter(\.bat)? run" "Flutter"
+    # flutter.bat запускает dartvm с flutter_tools.snapshot; если окно закрыли, он остаётся сиротой.
+    Stop-CommandMatch "flutter_tools\.snapshot.*\srun\s" "Flutter"
+    Stop-FlutterPort 8090 "веб-админка"
 }
 
 function Get-AdbExe {
