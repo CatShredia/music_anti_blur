@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MusicAntiBlur.Api.Data;
 using MusicAntiBlur.Api.Data.Entities;
 
@@ -57,7 +58,7 @@ public static class CatalogSeeder
     private static void EnsureArtist(AppDbContext db, Guid id, string name, DateTimeOffset now)
     {
         var marked = Mark(name);
-        var existing = db.Artists.Find(id);
+        var existing = db.Artists.IgnoreQueryFilters().FirstOrDefault(x => x.Id == id);
         if (existing is null)
         {
             db.Artists.Add(new Artist
@@ -75,13 +76,14 @@ public static class CatalogSeeder
             existing.Name = marked;
         }
         existing.SortName = name.ToLowerInvariant();
+        existing.DeletedAt = null;
     }
 
     private static void EnsureAlbum(
         AppDbContext db, Guid id, Guid artistId, string title, int year, DateTimeOffset now)
     {
         var marked = Mark(title);
-        var existing = db.Albums.Find(id);
+        var existing = db.Albums.IgnoreQueryFilters().FirstOrDefault(x => x.Id == id);
         if (existing is null)
         {
             db.Albums.Add(new Album
@@ -100,6 +102,7 @@ public static class CatalogSeeder
             existing.Title = marked;
         }
         existing.Year = year;
+        existing.DeletedAt = null;
     }
 
     private static void EnsureTrack(
@@ -113,7 +116,7 @@ public static class CatalogSeeder
         DateTimeOffset now)
     {
         var marked = Mark(title);
-        var existing = db.Tracks.Find(id);
+        var existing = db.Tracks.IgnoreQueryFilters().FirstOrDefault(x => x.Id == id);
         if (existing is null)
         {
             db.Tracks.Add(new Track
@@ -137,5 +140,6 @@ public static class CatalogSeeder
         }
         existing.TrackNumber = number;
         existing.DurationMs = durationMs;
+        existing.DeletedAt = null;
     }
 }
