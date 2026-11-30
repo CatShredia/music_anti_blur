@@ -12,6 +12,8 @@ dotnet test src/api/MusicAntiBlur.Api.Tests/MusicAntiBlur.Api.Tests.csproj --no-
 
 ## Flutter
 
+В CI для анализа, тестов и сборок закреплён Flutter **3.47.7**. Используйте эту версию для воспроизведения проверок.
+
 ```powershell
 cd src/mobile
 flutter pub get
@@ -20,7 +22,7 @@ flutter test
 flutter build web -t lib/main_admin.dart --output build/web_admin
 ```
 
-CI также собирает release APK после успешной Flutter-задачи при push. Текущая конфигурация Android подписывает release debug-ключом: учитывайте это при передаче сборки.
+CI собирает подписанный release APK после успешной Flutter-задачи при push. Локальная настройка и необходимые секреты CI описаны в [инструкции по подписи](android-release-signing.md).
 
 ## Миграции
 
