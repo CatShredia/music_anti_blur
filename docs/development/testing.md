@@ -12,6 +12,8 @@ dotnet test src/api/MusicAntiBlur.Api.Tests/MusicAntiBlur.Api.Tests.csproj --no-
 
 ## Flutter
 
+В CI для анализа, тестов и сборок закреплён Flutter **3.47.7**. Используйте эту версию для воспроизведения проверок.
+
 ```powershell
 cd src/mobile
 flutter pub get
