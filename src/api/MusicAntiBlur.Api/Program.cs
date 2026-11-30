@@ -74,6 +74,7 @@ builder.Services.AddSingleton<ObjectStorageClient>();
 builder.Services.AddSingleton<PlaybackUrlSigner>();
 builder.Services.AddSingleton<MediaProcessRunner>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<AvatarService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.Configure<CatalogOptions>(builder.Configuration.GetSection(CatalogOptions.Section));
 builder.Services.AddScoped<CatalogService>();
@@ -102,6 +103,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TwoFactorService>();
 builder.Services.AddScoped<LoginEventService>();
 builder.Services.AddScoped<QuotaService>();
+builder.Services.AddScoped<MusicAntiBlur.Api.Admin.AdminAuditService>();
+builder.Services.AddScoped<MusicAntiBlur.Api.Admin.AdminUsersService>();
+builder.Services.AddScoped<MusicAntiBlur.Api.Admin.AdminStatsService>();
 // TOTP secrets are protected with these keys; they live in Postgres and must be backed up with it.
 builder.Services.AddDataProtection()
     .SetApplicationName("MusicAntiBlur")
@@ -283,7 +287,9 @@ app.MapLibraryEndpoints();
 app.MapSharingEndpoints();
 app.MapOverrideEndpoints();
 app.MapQuotaEndpoints();
+MusicAntiBlur.Api.Admin.AdminEndpoints.MapAdminEndpoints(app);
 app.MapPlaybackEndpoints();
+app.MapClientErrorEndpoints();
 app.MapHub<PlaybackHub>("/hubs/playback");
 app.MapMetrics();
 

@@ -102,6 +102,9 @@ public sealed class LoginEventTests
     [InlineData("Dart/3.9 (dart:io)", "приложение")]
     [InlineData("Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/156.0 Mobile Safari/537.36", "Android · Chrome")]
     [InlineData(null, "неизвестное устройство")]
+    [InlineData("MusicAntiBlur/1.0 (Android 14; HONOR X9b)", "HONOR X9b · Android 14")]
+    [InlineData("MusicAntiBlur/1.0 (Windows 11)", "Windows 11")]
+    [InlineData("MusicAntiBlur/1.0", "приложение")]
     public void User_agent_is_described(string? ua, string expected) =>
         Assert.Equal(expected, LoginNotice.DescribeUserAgent(ua));
 }

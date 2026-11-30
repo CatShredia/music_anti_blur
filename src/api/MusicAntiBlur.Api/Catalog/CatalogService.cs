@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -317,17 +318,17 @@ public sealed class CatalogService(
               SELECT 'artist'::text AS type, a.id, a.name AS title, NULL::text AS subtitle,
                      similarity(a.name, {query})::float8 AS rank, false AS deleted
               FROM artists a
-              WHERE similarity(a.name, {query}) > {minSim}
+              WHERE a.deleted_at IS NULL AND (similarity(a.name, {query}) > {minSim}
                  OR a.name % {query}
-                 OR a.name ILIKE {like} ESCAPE E'\\'
+                 OR a.name ILIKE {like} ESCAPE E'\\')
               UNION ALL
               SELECT 'album', al.id, al.title, ar.name,
                      similarity(al.title, {query})::float8, false
               FROM albums al
               JOIN artists ar ON ar.id = al.artist_id
-              WHERE similarity(al.title, {query}) > {minSim}
+              WHERE al.deleted_at IS NULL AND (similarity(al.title, {query}) > {minSim}
                  OR al.title % {query}
-                 OR al.title ILIKE {like} ESCAPE E'\\'
+                 OR al.title ILIKE {like} ESCAPE E'\\')
               UNION ALL
               SELECT 'track', t.id, t.title, ar.name || ' · ' || al.title,
                      similarity(t.title, {query})::float8, t.deleted_at IS NOT NULL
@@ -384,9 +385,11 @@ public sealed class CatalogService(
             Id = Guid.NewGuid(),
             Name = name!,
             SortName = CatalogValidation.SortName(name!, req.SortName),
-            CreatedAt = now
+            CreatedAt = now,
+            UpdatedAt = now
         };
         db.Artists.Add(artist);
+        db.AuditAdmin("artist.create", "artist", artist.Id, $"Created artist \"{artist.Name}\".");
         await db.SaveChangesAsync(ct);
         return new ArtistDetailDto(artist.Id, artist.Name, null, null, []);
     }
@@ -400,6 +403,8 @@ public sealed class CatalogService(
         CatalogValidation.ThrowIfAny(errors);
         artist.Name = name!;
         artist.SortName = CatalogValidation.SortName(name!, req.SortName);
+        artist.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("artist.update", "artist", id, $"Updated artist \"{artist.Name}\".");
         await db.SaveChangesAsync(ct);
         return await GetArtistAsync(id, ct);
     }
@@ -424,9 +429,11 @@ public sealed class CatalogService(
             Title = title!,
             Year = year,
             CoverObjectKey = cover,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
         };
         db.Albums.Add(album);
+        db.AuditAdmin("album.create", "album", album.Id, $"Created album \"{album.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetAlbumAsync(album.Id, ct);
     }
@@ -450,6 +457,8 @@ public sealed class CatalogService(
         album.Title = title!;
         album.Year = year;
         album.CoverObjectKey = cover;
+        album.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("album.update", "album", id, $"Updated album \"{album.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetAlbumAsync(id, ct);
     }
@@ -484,6 +493,7 @@ public sealed class CatalogService(
             UpdatedAt = now
         };
         db.Tracks.Add(track);
+        db.AuditAdmin("track.create", "track", track.Id, $"Created track \"{track.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetTrackAsync(track.Id, userId: Guid.Empty, ct);
     }
@@ -513,6 +523,7 @@ public sealed class CatalogService(
         track.DurationMs = duration;
         track.Isrc = isrc;
         track.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("track.update", "track", id, $"Updated track \"{track.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetTrackAsync(id, userId: Guid.Empty, ct);
     }
@@ -543,6 +554,8 @@ public sealed class CatalogService(
         }
 
         album.CoverObjectKey = key;
+        album.UpdatedAt = DateTimeOffset.UtcNow;
+        db.AuditAdmin("album.cover", "album", id, $"Uploaded cover for album \"{album.Title}\".");
         await db.SaveChangesAsync(ct);
         return await GetAlbumAsync(id, ct);
     }

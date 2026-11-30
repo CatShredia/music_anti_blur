@@ -39,6 +39,7 @@ public static class AdminSeeder
         {
             Id = DevelopmentAdminId,
             Role = "admin",
+            AvatarColor = AvatarPalette.Random(),
             CreatedAt = now,
             UpdatedAt = now,
             Settings = new UserSettings { PreferredQuality = "auto", UpdatedAt = now }

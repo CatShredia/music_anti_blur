@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -10,10 +11,13 @@ import '../player/player_controller.dart';
 import '../player/player_nav.dart';
 import '../theme.dart';
 import '../validation/catalog_rules.dart';
+import '../widgets/breadcrumbs.dart';
+import '../settings/profile_widgets.dart';
 import '../widgets.dart';
 import 'catalog_models.dart';
 import 'discovery_api.dart';
 import 'discovery_screens.dart';
+import 'home_widgets.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.api});
@@ -26,6 +30,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<ArtistListItem> _artists = const [];
   List<AlbumListItem> _albums = const [];
+  List<PlayHistoryItem> _recent = const [];
   String? _error;
   bool _loading = true;
 
@@ -53,10 +58,18 @@ class _HomeScreenState extends State<HomeScreen> {
         final page = await widget.api.listAlbums(artistId: artist.id, limit: 8);
         albums.addAll(page.items);
       }
+      var recent = const <PlayHistoryItem>[];
+      try {
+        final seen = <String>{};
+        recent = (await widget.api.playHistory(limit: 12)).items.where((e) => seen.add(e.trackId)).take(5).toList();
+      } catch (_) {
+        // Недавнее необязательно: главная работает и без него.
+      }
       if (!mounted) {
         return;
       }
       setState(() {
+        _recent = recent;
         _artists = artists.items;
         _albums = albums;
         _loading = false;
@@ -66,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }
@@ -76,12 +89,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return VizeScaffold(
       tabIndex: 0,
-      header: VizeHeader(
-        showLogo: true,
-        trailing: IconButton(
-          tooltip: 'Профиль',
-          onPressed: () => context.go('/settings'),
-          icon: const Icon(Icons.person_outline, color: VizeColors.accentMuted),
+      header: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(
+          children: [
+            ProfileAvatarButton(api: widget.api),
+            const SizedBox(width: 12),
+            const VizeLogo(size: 24),
+          ],
         ),
       ),
       body: _loading
@@ -92,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                      Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 16),
                       VizePrimaryButton(label: 'Повторить', onPressed: _load),
                     ],
@@ -103,56 +118,52 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                     children: [
-                      Text('Каталог', style: Theme.of(context).textTheme.headlineMedium),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Исполнители и альбомы.',
-                        style: TextStyle(color: VizeColors.accentMuted, fontSize: 14),
-                      ),
-                      const SizedBox(height: 16),
-                      CatalogTile(
-                        icon: Icons.favorite,
-                        title: 'Мне нравится',
-                        subtitle: 'Лайкнутые треки',
-                        onTap: () => context.push('/liked'),
-                      ),
-                      const SizedBox(height: 20),
-                      Text('Исполнители', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 12),
-                      if (_artists.isEmpty)
-                        const Text('Пока пусто', style: TextStyle(color: VizeColors.accentMuted))
-                      else
-                        ..._artists.map(
-                          (artist) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: CatalogTile(
-                              icon: Icons.person_outline,
-                              title: artist.name,
-                              coverUrl: artist.coverUrl,
-                              onTap: () => context.push('/artist/${artist.id}'),
-                            ),
+                      QuickGrid(
+                        tiles: [
+                          QuickTile(
+                            icon: Icons.favorite,
+                            title: 'Мне нравится',
+                            onTap: () => context.push('/liked'),
                           ),
+                          for (final item in _recent)
+                            QuickTile(
+                              title: item.title,
+                              coverUrl: item.coverUrl,
+                              onTap: () => context.push('/track/${item.trackId}'),
+                            ),
+                        ],
+                      ),
+                      if (_artists.isNotEmpty)
+                        CarouselSection(
+                          title: 'Исполнители',
+                          children: [
+                            for (final artist in _artists)
+                              CarouselCard(
+                                title: artist.name,
+                                coverUrl: artist.coverUrl,
+                                round: true,
+                                icon: Icons.person_outline,
+                                onTap: () => context.push('/artist/${artist.id}'),
+                              ),
+                          ],
                         ),
-                      const SizedBox(height: 12),
-                      Text('Альбомы', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 12),
-                      if (_albums.isEmpty)
-                        const Text('Пока пусто', style: TextStyle(color: VizeColors.accentMuted))
-                      else
-                        ..._albums.map(
-                          (album) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: CatalogTile(
-                              icon: Icons.album_outlined,
-                              title: album.title,
-                              subtitle: [
-                                album.artist.name,
-                                if (album.year != null) '${album.year}',
-                              ].join(' · '),
-                              coverUrl: album.coverUrl,
-                              onTap: () => context.push('/album/${album.id}'),
-                            ),
-                          ),
+                      if (_albums.isNotEmpty)
+                        CarouselSection(
+                          title: 'Альбомы',
+                          children: [
+                            for (final album in _albums)
+                              CarouselCard(
+                                title: album.title,
+                                subtitle: [album.artist.name, if (album.year != null) '${album.year}'].join(' · '),
+                                coverUrl: album.coverUrl,
+                                onTap: () => context.push('/album/${album.id}'),
+                              ),
+                          ],
+                        ),
+                      if (_artists.isEmpty && _albums.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 24),
+                          child: Text('Пока пусто', style: TextStyle(color: context.vize.textSecondary)),
                         ),
                     ],
                   ),
@@ -174,6 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
   FormFeedback _feedback = FormFeedback.empty;
   List<SearchItem> _items = const [];
   List<SearchHistoryItem> _history = const [];
+  List<GenreListItem> _genres = const [];
   bool _busy = false;
   bool _searched = false;
 
@@ -181,6 +193,18 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _loadHistory();
+    _loadGenres();
+  }
+
+  Future<void> _loadGenres() async {
+    try {
+      final genres = await widget.api.genres();
+      if (mounted) {
+        setState(() => _genres = genres);
+      }
+    } catch (_) {
+      // Сетка жанров необязательна.
+    }
   }
 
   @override
@@ -310,14 +334,28 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
           if (_feedback.banner != null) VizeFormBanner(message: _feedback.banner!),
-          VizeTextField(
+          TextField(
             controller: _query,
-            label: 'Трек, альбом, исполнитель или жанр',
             maxLength: CatalogRules.queryMax,
             textInputAction: TextInputAction.search,
-            errorText: _feedback['q'],
             onChanged: (_) => setState(() => _feedback = FormFeedback.empty),
             onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              hintText: 'Трек, альбом, исполнитель или жанр',
+              counterText: '',
+              errorText: _feedback['q'],
+              prefixIcon: const Icon(Icons.search),
+              filled: true,
+              fillColor: context.vize.surface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(VizeRadii.pill),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(VizeRadii.pill),
+                borderSide: BorderSide.none,
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           VizePrimaryButton(label: 'Найти', busy: _busy, onPressed: _search),
@@ -337,21 +375,26 @@ class _SearchScreenState extends State<SearchScreen> {
                   onTap: () => _searchFromHistory(entry),
                   child: Row(
                     children: [
-                      const Icon(Icons.history, color: VizeColors.accentMuted),
+                      Icon(Icons.history, color: context.vize.accentMuted),
                       const SizedBox(width: 12),
                       Expanded(child: Text(entry.query, maxLines: 1, overflow: TextOverflow.ellipsis)),
                       IconButton(
                         tooltip: 'Убрать из истории',
                         onPressed: () => _removeHistory(entry),
-                        icon: const Icon(Icons.close, color: VizeColors.accentMuted),
+                        icon: Icon(Icons.close, color: context.vize.accentMuted),
                       ),
                     ],
                   ),
                 ),
               ),
           ],
+          if (_query.text.trim().isEmpty && !_searched && _genres.isNotEmpty) ...[
+            Text('Жанры', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            GenreGrid(genres: _genres, onTap: (genre) => context.push('/genre/${genre.id}')),
+          ],
           if (_searched && _items.isEmpty && _feedback.banner == null)
-            const Text('Ничего не найдено', style: TextStyle(color: VizeColors.accentMuted)),
+            Text('Ничего не найдено', style: TextStyle(color: context.vize.accentMuted)),
           ..._items.map(
             (item) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -428,7 +471,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
       }
     }).catchError((e) {
       if (mounted) {
-        setState(() => _error = e is ApiException ? e.localizedMessage : e.toString());
+        setState(() => _error = errorText(e));
       }
     });
   }
@@ -444,94 +487,108 @@ class _AlbumScreenState extends State<AlbumScreen> {
             : IconButton(
                 tooltip: 'Скопировать ссылку',
                 onPressed: _shareAlbum,
-                icon: const Icon(Icons.share_outlined, color: VizeColors.accentMuted),
+                icon: Icon(Icons.share_outlined, color: context.vize.accentMuted),
               ),
       ),
       body: _error != null
           ? Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+              child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             )
           : album == null
               ? const Center(child: CircularProgressIndicator())
               : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   children: [
-                    CatalogCover(coverUrl: album.coverUrl),
+                    Center(
+                      child: CatalogCover(
+                        coverUrl: album.coverUrl,
+                        height: 220,
+                        width: 220,
+                        radius: VizeRadii.card,
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    Text(album.artist.name, style: Theme.of(context).textTheme.titleMedium),
+                    Text(
+                      album.title,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.displaySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Breadcrumbs(items: [
+                      BreadcrumbItem(album.artist.name, '/artist/${album.artist.id}'),
+                      BreadcrumbItem(album.title),
+                    ]),
                     if (album.year != null)
                       Text('${album.year}', style: Theme.of(context).textTheme.bodySmall),
                     if (album.genres.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       GenreChips(genres: album.genres),
                     ],
-                    const SizedBox(height: 20),
-                    VizePrimaryButton(
-                      label: 'Играть альбом',
-                      busy: _busy,
-                      onPressed: album.tracks.isEmpty || PlayerScope.maybeOf(context) == null
-                          ? null
-                          : () async {
-                              final player = PlayerScope.maybeOf(context);
-                              if (player == null) {
-                                return;
-                              }
-                              setState(() => _busy = true);
-                              try {
-                                await player.playAlbum(album);
-                                if (context.mounted) {
-                                  openPlayer(context);
-                                }
-                              } catch (e) {
-                                if (context.mounted) {
-                                  showVizeError(context, e);
-                                }
-                              } finally {
-                                if (mounted) {
-                                  setState(() => _busy = false);
-                                }
-                              }
-                            },
-                    ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Flexible(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                            onPressed: _libraryBusy ? null : _toggleLibrary,
-                            icon: Icon(_inLibrary ? Icons.check : Icons.library_add_outlined),
-                            label: Text(_inLibrary ? 'В библиотеке' : 'В библиотеку', overflow: TextOverflow.ellipsis),
+                        IconButton(
+                          tooltip: _inLibrary ? 'Убрать из библиотеки' : 'В библиотеку',
+                          onPressed: _libraryBusy ? null : _toggleLibrary,
+                          icon: Icon(
+                            _inLibrary ? Icons.check_circle : Icons.add_circle_outline,
+                            color: _inLibrary ? Theme.of(context).colorScheme.primary : context.vize.textSecondary,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Flexible(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                            onPressed: album.tracks.isEmpty
-                                ? null
-                                : () => showAddToPlaylistSheet(
-                                      context,
-                                      widget.api,
-                                      album.tracks.map((t) => t.id).toList(),
-                                    ),
-                            icon: const Icon(Icons.playlist_add),
-                            label: const Text('В плейлист', overflow: TextOverflow.ellipsis),
-                          ),
+                        IconButton(
+                          tooltip: 'В плейлист',
+                          onPressed: album.tracks.isEmpty
+                              ? null
+                              : () => showAddToPlaylistSheet(
+                                    context,
+                                    widget.api,
+                                    album.tracks.map((t) => t.id).toList(),
+                                  ),
+                          icon: Icon(Icons.playlist_add, color: context.vize.textSecondary),
+                        ),
+                        const Spacer(),
+                        PlayCircleButton(
+                          busy: _busy,
+                          tooltip: 'Играть альбом',
+                          onPressed: album.tracks.isEmpty || PlayerScope.maybeOf(context) == null
+                              ? null
+                              : () async {
+                                  final player = PlayerScope.maybeOf(context);
+                                  if (player == null) {
+                                    return;
+                                  }
+                                  setState(() => _busy = true);
+                                  try {
+                                    await player.playAlbum(album);
+                                    if (context.mounted) {
+                                      openPlayer(context);
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      showVizeError(context, e);
+                                    }
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _busy = false);
+                                    }
+                                  }
+                                },
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 8),
                     ...album.tracks.map(
-                      (track) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: CatalogTile(
-                          icon: Icons.audiotrack_outlined,
-                          title: '${track.trackNumber}. ${track.title}',
-                          subtitle: formatDuration(track.durationMs),
-                          onTap: () => context.push('/track/${track.id}'),
+                      (track) => TrackRow(
+                        showCover: false,
+                        leading: SizedBox(
+                          width: 32,
+                          child: Text('${track.trackNumber}', style: Theme.of(context).textTheme.bodySmall),
                         ),
+                        title: track.title,
+                        subtitle: formatDuration(track.durationMs),
+                        onTap: () => context.push('/track/${track.id}'),
                       ),
                     ),
                   ],
@@ -567,7 +624,7 @@ class _TrackScreenState extends State<TrackScreen> {
       }
     }).catchError((e) {
       if (mounted) {
-        setState(() => _error = e is ApiException ? e.localizedMessage : e.toString());
+        setState(() => _error = errorText(e));
       }
     });
   }
@@ -643,14 +700,14 @@ class _TrackScreenState extends State<TrackScreen> {
                 onPressed: _likeBusy ? null : _toggleLike,
                 icon: Icon(
                   track.liked ? Icons.favorite : Icons.favorite_border,
-                  color: track.liked ? VizeColors.danger : VizeColors.accentMuted,
+                  color: track.liked ? Theme.of(context).colorScheme.error : context.vize.accentMuted,
                 ),
               ),
       ),
       body: _error != null
           ? Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+              child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             )
           : track == null
               ? const Center(child: CircularProgressIndicator())
@@ -659,9 +716,10 @@ class _TrackScreenState extends State<TrackScreen> {
                   children: [
                     CatalogCover(coverUrl: track.coverUrl),
                     const SizedBox(height: 16),
-                    Text(track.artist.name, style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(track.album.title, style: Theme.of(context).textTheme.bodySmall),
+                    Breadcrumbs(items: [
+                      BreadcrumbItem(track.artist.name, '/artist/${track.artist.id}'),
+                      BreadcrumbItem(track.album.title, '/album/${track.album.id}'),
+                    ]),
                     const SizedBox(height: 4),
                     Text(
                       'Трек ${track.trackNumber} · ${formatDuration(track.durationMs)}',
@@ -678,9 +736,9 @@ class _TrackScreenState extends State<TrackScreen> {
                       ),
                     const SizedBox(height: 20),
                     if (track.availableQualities.isEmpty)
-                      const Text(
+                      Text(
                         'Каталожный файл ещё не загружен. Можно привязать локальный или дождаться обработки.',
-                        style: TextStyle(color: VizeColors.accentMuted, fontSize: 14),
+                        style: TextStyle(color: context.vize.accentMuted, fontSize: 14),
                       )
                     else
                       Wrap(
@@ -733,7 +791,7 @@ class _TrackScreenState extends State<TrackScreen> {
                             onPressed: _likeBusy ? null : _toggleLike,
                             icon: Icon(
                               track.liked ? Icons.favorite : Icons.favorite_border,
-                              color: track.liked ? VizeColors.danger : VizeColors.accent,
+                              color: track.liked ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary,
                             ),
                             label: Text(
                               track.liked ? 'В «Мне нравится»' : 'Нравится',
@@ -795,7 +853,7 @@ class _LikedPlaylistScreenState extends State<LikedPlaylistScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }
@@ -842,7 +900,7 @@ class _LikedPlaylistScreenState extends State<LikedPlaylistScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                      Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 16),
                       VizePrimaryButton(label: 'Повторить', onPressed: _load),
                     ],
@@ -867,9 +925,9 @@ class _LikedPlaylistScreenState extends State<LikedPlaylistScreen> {
                       ),
                       const SizedBox(height: 20),
                       if (playlist == null || playlist.tracks.isEmpty)
-                        const Text(
+                        Text(
                           'Пока пусто. Нажмите сердечко на треке.',
-                          style: TextStyle(color: VizeColors.accentMuted),
+                          style: TextStyle(color: context.vize.accentMuted),
                         )
                       else
                         ...playlist.tracks.map(
@@ -947,7 +1005,7 @@ class _CatalogCoverState extends State<CatalogCover> {
       height: widget.height,
       gaplessPlayback: true,
       filterQuality: FilterQuality.medium,
-      errorBuilder: (_, _, _) => Icon(widget.icon, size: widget.iconSize, color: VizeColors.accentMuted),
+      errorBuilder: (_, _, _) => Icon(widget.icon, size: widget.iconSize, color: context.vize.accentMuted),
     );
   }
 
@@ -960,12 +1018,12 @@ class _CatalogCoverState extends State<CatalogCover> {
         height: widget.height,
         width: widget.width ?? double.infinity,
         decoration: BoxDecoration(
-          color: VizeColors.surface,
+          color: context.vize.surface,
           borderRadius: borderRadius,
-          border: Border.all(color: VizeColors.stroke),
+          border: Border.all(color: context.vize.stroke),
         ),
         clipBehavior: Clip.antiAlias,
-        child: _image ?? Icon(widget.icon, size: widget.iconSize, color: VizeColors.accentMuted),
+        child: _image ?? Icon(widget.icon, size: widget.iconSize, color: context.vize.accentMuted),
       ),
     );
   }
@@ -1014,7 +1072,7 @@ class CatalogTile extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(Icons.chevron_right, color: VizeColors.accentMuted),
+          Icon(Icons.chevron_right, color: context.vize.accentMuted),
         ],
       ),
     );

@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,8 +10,9 @@ import '../widgets.dart';
 import 'catalog_models.dart';
 import 'catalog_screens.dart';
 import 'discovery_api.dart';
+import 'home_widgets.dart';
 
-String _errorText(Object e) => e is ApiException ? e.localizedMessage : '$e';
+String _errorText(Object e) => errorText(e);
 
 /// Жанры чипами; нажатие открывает страницу жанра.
 class GenreChips extends StatelessWidget {
@@ -45,15 +47,11 @@ class PopularTrackTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: CatalogTile(
-        icon: Icons.audiotrack_outlined,
-        title: track.title,
-        subtitle: '${track.albumTitle} · ${formatDuration(track.durationMs)}',
-        coverUrl: track.coverUrl,
-        onTap: () => context.push('/track/${track.id}'),
-      ),
+    return TrackRow(
+      title: track.title,
+      subtitle: '${track.albumTitle} · ${formatDuration(track.durationMs)}',
+      coverUrl: track.coverUrl,
+      onTap: () => context.push('/track/${track.id}'),
     );
   }
 }
@@ -182,7 +180,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                   const SizedBox(height: 16),
                   if (_notFound)
                     VizePrimaryButton(
@@ -199,17 +197,19 @@ class _ArtistScreenState extends State<ArtistScreen> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   children: [
-                    CatalogCover(coverUrl: artist.coverUrl),
+                    _ArtistHero(
+                      name: artist.name,
+                      coverUrl: artist.coverUrl,
+                      play: PlayCircleButton(
+                        busy: _busy,
+                        tooltip: 'Слушать',
+                        onPressed: PlayerScope.maybeOf(context) == null ? null : _listen,
+                      ),
+                    ),
                     if (artist.genres.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       GenreChips(genres: artist.genres),
                     ],
-                    const SizedBox(height: 16),
-                    VizePrimaryButton(
-                      label: 'Слушать',
-                      busy: _busy,
-                      onPressed: PlayerScope.maybeOf(context) == null ? null : _listen,
-                    ),
                     if (_popular.isNotEmpty) ...[
                       const SizedBox(height: 24),
                       Text('Популярное', style: Theme.of(context).textTheme.titleMedium),
@@ -219,22 +219,23 @@ class _ArtistScreenState extends State<ArtistScreen> {
                         TextButton(onPressed: _showAllPopular, child: const Text('Показать все')),
                     ],
                     const SizedBox(height: 24),
-                    Text('Дискография', style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 12),
-                    if (artist.albums.isEmpty)
-                      const Text('Альбомов пока нет', style: TextStyle(color: VizeColors.accentMuted))
-                    else
-                      for (final album in artist.albums)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: CatalogTile(
-                            icon: Icons.album_outlined,
-                            title: album.title,
-                            subtitle: album.year?.toString(),
-                            coverUrl: album.coverUrl,
-                            onTap: () => context.push('/album/${album.id}'),
-                          ),
-                        ),
+                    if (artist.albums.isEmpty) ...[
+                      Text('Дискография', style: Theme.of(context).textTheme.headlineSmall),
+                      const SizedBox(height: 12),
+                      Text('Альбомов пока нет', style: TextStyle(color: context.vize.textSecondary)),
+                    ] else
+                      CarouselSection(
+                        title: 'Дискография',
+                        children: [
+                          for (final album in artist.albums)
+                            CarouselCard(
+                              title: album.title,
+                              subtitle: album.year?.toString(),
+                              coverUrl: album.coverUrl,
+                              onTap: () => context.push('/album/${album.id}'),
+                            ),
+                        ],
+                      ),
                   ],
                 ),
     );
@@ -318,7 +319,7 @@ class _GenreScreenState extends State<GenreScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                   const SizedBox(height: 16),
                   if (_notFound)
                     VizePrimaryButton(
@@ -350,7 +351,7 @@ class _GenreScreenState extends State<GenreScreen> {
                     Text('Альбомы', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 12),
                     if (genre.albums.isEmpty)
-                      const Text('Альбомов с этим жанром пока нет', style: TextStyle(color: VizeColors.accentMuted))
+                      Text('Альбомов с этим жанром пока нет', style: TextStyle(color: context.vize.accentMuted))
                     else
                       for (final album in genre.albums)
                         Padding(
@@ -368,6 +369,60 @@ class _GenreScreenState extends State<GenreScreen> {
                         ),
                   ],
                 ),
+    );
+  }
+}
+
+/// Hero исполнителя: фото с градиентом в фон, имя 32/700 и круглая кнопка play.
+class _ArtistHero extends StatelessWidget {
+  const _ArtistHero({required this.name, required this.play, this.coverUrl});
+
+  final String name;
+  final String? coverUrl;
+  final Widget play;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Theme.of(context).colorScheme.surface;
+    return SizedBox(
+      height: 240,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CatalogCover(coverUrl: coverUrl, height: 240, icon: Icons.person_outline, iconSize: 72),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(VizeRadii.card),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [bg.withValues(alpha: 0), bg],
+                stops: const [0.3, 1],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.displaySmall,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                play,
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicAntiBlur.Api.Data;
@@ -87,6 +88,8 @@ public sealed class QuotaService(AppDbContext db, IOptions<StorageOptions> stora
             row.UpdatedAt = DateTimeOffset.UtcNow;
         }
 
+        db.AuditAdmin("quota.set", "user", userId,
+            $"Quota override: maxBytes={req.MaxBytes?.ToString() ?? "default"}, maxFiles={req.MaxFiles?.ToString() ?? "default"}.");
         await db.SaveChangesAsync(ct);
         return await GetUsageAsync(userId, ct);
     }

@@ -26,6 +26,10 @@ HEALTH_URL="http://127.0.0.1:5080/health"
 API_PID=""
 UI_LANG="ru"
 
+LAST_RUN=0
+case "${1:-}" in
+  -Last|-LastRun|-last|-lastrun|--last|--last-run) LAST_RUN=1; shift ;;
+esac
 MODE_ARG="${1:-}"
 LANG_ARG="${START_LANG:-${LANG_UI:-}}"
 DEVICE1_ARG="${START_DEVICE1:-${DEVICE1:-}}"
@@ -110,6 +114,7 @@ t() {
         seed_skip) fmt="Skipping no_commit/music import." ;;
         seed_fail) fmt="no_commit/music import failed." ;;
         replay_ask) fmt="Run the last configuration" ;;
+        replay_missing) fmt="No previous configuration: --last ignored." ;;
         replay_summary) fmt="Last run: %s. Devices: %s, %s. Music import: %s." ;;
         replay_summary_publish) fmt="Last run: publish (server, no Flutter)." ;;
         replay_seed_yes) fmt="yes" ;;
@@ -120,6 +125,9 @@ t() {
         emu_wait) fmt="Waiting for Android emulator in flutter devices..." ;;
         emu_found) fmt="Emulator: %s" ;;
         emu_timeout) fmt="Emulator did not appear in flutter devices within 120s." ;;
+        emu_cold) fmt="Restarting emulator with Cold Boot..." ;;
+        emu_manual) fmt="Emulator still unresponsive after Cold Boot. Start it manually; a terminal is open for flutter run." ;;
+        emu_term_hint) fmt="Once the emulator is up: flutter devices, then flutter run -d emulator-5554 (use your id)." ;;
         flutter_pub) fmt="flutter pub get..." ;;
         flutter_pub_offline) fmt="No network (pub.dev) — skipping flutter pub get, using local cache." ;;
         flutter_pub_fail) fmt="flutter pub get failed." ;;
@@ -213,6 +221,7 @@ t() {
         seed_skip) fmt="Импорт no_commit/music пропущен." ;;
         seed_fail) fmt="Импорт no_commit/music завершился с ошибкой." ;;
         replay_ask) fmt="Запустить конфигурацию с прошлого раза" ;;
+        replay_missing) fmt="Прошлой конфигурации нет: --last пропущен." ;;
         replay_summary) fmt="Прошлый запуск: %s. Устройства: %s, %s. Импорт музыки: %s." ;;
         replay_summary_publish) fmt="Прошлый запуск: публикация (сервер без Flutter)." ;;
         replay_seed_yes) fmt="да" ;;
@@ -223,6 +232,9 @@ t() {
         emu_wait) fmt="Ждём Android-эмулятор в flutter devices..." ;;
         emu_found) fmt="Эмулятор: %s" ;;
         emu_timeout) fmt="Эмулятор не появился в flutter devices за 120 с." ;;
+        emu_cold) fmt="Перезапускаю эмулятор холодным запуском (Cold Boot)..." ;;
+        emu_manual) fmt="Эмулятор не отвечает и после Cold Boot. Запустите его вручную; открыт терминал для flutter run." ;;
+        emu_term_hint) fmt="Когда эмулятор загрузится: flutter devices, затем flutter run -d emulator-5554 (свой id)." ;;
         flutter_pub) fmt="flutter pub get..." ;;
         flutter_pub_offline) fmt="Нет сети (pub.dev) — flutter pub get пропускаем, используем локальный кэш." ;;
         flutter_pub_fail) fmt="flutter pub get не удался." ;;
@@ -717,7 +729,12 @@ start_android_emulator_if_needed() {
     exit 1
   fi
   info "$(t emu_start "$avd")"
-  flutter emulators --launch "$avd" || true
+  if [[ "${1:-}" == "cold" ]]; then
+    local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    "$sdk/emulator/emulator" -avd "$avd" -no-snapshot-load >/dev/null 2>&1 &
+  else
+    flutter emulators --launch "$avd" || true
+  fi
 }
 
 wait_android_emulator() {
@@ -732,8 +749,24 @@ wait_android_emulator() {
     fi
     sleep 3
   done
-  err "$(t emu_timeout)"
-  exit 1
+  return 1
+}
+
+resolve_android_emulator() {
+  local id
+  start_android_emulator_if_needed
+  if id="$(wait_android_emulator)"; then echo "$id"; return 0; fi
+  warn "$(t emu_timeout)"
+  warn "$(t emu_cold)"
+  taskkill //F //T //IM qemu-system-x86_64.exe >/dev/null 2>&1 || pkill -f qemu-system >/dev/null 2>&1 || true
+  sleep 3
+  start_android_emulator_if_needed cold
+  if id="$(wait_android_emulator)"; then echo "$id"; return 0; fi
+  warn "$(t emu_manual)"
+  if command -v cygpath >/dev/null 2>&1; then
+    powershell.exe -NoProfile -Command "Start-Process powershell.exe -WorkingDirectory '$(cygpath -w "$ROOT/src/mobile")' -ArgumentList '-NoExit','-NoProfile','-Command','Write-Host ''$(t emu_term_hint)'' -ForegroundColor Yellow'" || true
+  fi
+  return 0
 }
 
 write_flutter_runner() {
@@ -745,7 +778,7 @@ write_flutter_runner() {
 set -euo pipefail
 echo \$\$ >$(printf '%q' "$pid_file")
 cd $(printf '%q' "$MOBILE_DIR")
-flutter run -d $(printf '%q' "$device_id")
+flutter run -d $(printf '%q' "$device_id") ${4:-}
 EOF
   chmod +x "$script_path"
 }
@@ -779,6 +812,13 @@ run_flutter_pub_get() {
   exit 1
 }
 
+# Подключённое по adb Android-устройство, не эмулятор.
+is_usb_android() {
+  [[ "$1" == emulator-* ]] && return 1
+  command -v adb >/dev/null 2>&1 || return 1
+  adb devices 2>/dev/null | tr -d '\r' | grep -qE "^$1"$'\t'"device$"
+}
+
 start_flutter_dev() {
   mkdir -p "$RUN_DIR"
   local devices=("$@")
@@ -792,7 +832,17 @@ start_flutter_dev() {
     slot=$((slot + 1))
     safe="$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '-')"
     runner="$RUN_DIR/flutter-run-$slot-$safe.sh"
-    write_flutter_runner "$runner" "$RUN_DIR/flutter-$slot-$safe.pid" "$id"
+    local extra=""
+    if is_usb_android "$id"; then
+      # Реальный телефон по USB не видит 10.0.2.2: пробрасываем порты и ходим на 127.0.0.1.
+      if adb -s "$id" reverse tcp:5080 tcp:5080 >/dev/null && adb -s "$id" reverse tcp:9000 tcp:9000 >/dev/null; then
+        info "$(t adb_reverse_ok)"
+      else
+        warn "$(t adb_reverse_fail)"
+      fi
+      extra="--dart-define=API_BASE_URL=http://127.0.0.1:5080"
+    fi
+    write_flutter_runner "$runner" "$RUN_DIR/flutter-$slot-$safe.pid" "$id" "$extra"
     info "$(t flutter_start "$id")"
     if open_in_terminal "Music Anti Blur — Flutter ($id)" "$(printf '%q' "$runner")"; then
       continue
@@ -1004,8 +1054,7 @@ expand_device_choice() {
   case "$choice" in
     none|"") echo ""; return ;;
     emulator:launch|emulator)
-      start_android_emulator_if_needed
-      wait_android_emulator
+      resolve_android_emulator
       return
       ;;
     chrome)
@@ -1032,7 +1081,12 @@ is_usb_device_id() {
 
 # --- main ---
 
-if [[ -z "$MODE_ARG" && -z "$LANG_ARG" && -z "$DEVICE1_ARG" && -z "$DEVICE2_ARG" ]] && load_last_start; then
+explicit_args=0
+[[ -n "$MODE_ARG" || -n "$LANG_ARG" || -n "$DEVICE1_ARG" || -n "$DEVICE2_ARG" ]] && explicit_args=1
+has_last=0
+load_last_start && has_last=1
+[[ "$LAST_RUN" == "1" && "$has_last" == "0" ]] && warn "$(t replay_missing)"
+if [[ "$has_last" == "1" && ( "$LAST_RUN" == "1" || "$explicit_args" == "0" ) ]]; then
   case "$LAST_LANG" in
     en|ru) UI_LANG="$LAST_LANG" ;;
   esac
@@ -1047,7 +1101,9 @@ if [[ -z "$MODE_ARG" && -z "$LANG_ARG" && -z "$DEVICE1_ARG" && -z "$DEVICE2_ARG"
       [[ "$LAST_SEED" == "0" ]] && seed_word="$(t replay_seed_no)"
       info "$(t replay_summary "$LAST_KIND" "${LAST_D1:-none}" "${LAST_D2:-none}" "$seed_word")"
     fi
-    if confirm_yes "$(t replay_ask)"; then
+    if [[ "$LAST_RUN" == "1" ]]; then
+      echo "$(t replay_ask) [Y/N]: Y" >&2
+    elif confirm_yes "$(t replay_ask)"; then
       accept_replay=1
     else
       accept_replay=0
@@ -1110,6 +1166,8 @@ fi
 pending_seed=1
 if [[ "$USE_REPLAY" == "1" ]]; then
   pending_seed="$REPLAY_SEED"
+elif [[ "$kind" == "local" && -t 0 ]]; then
+  if confirm_yes "$(t seed_ask)"; then pending_seed=1; else pending_seed=0; fi
 fi
 save_last_start "$kind" "$d1" "$d2" "$pending_seed"
 
@@ -1147,16 +1205,7 @@ fi
 wait_api
 
 if [[ "$kind" == "local" ]]; then
-  do_seed=1
-  if [[ "$USE_REPLAY" == "1" ]]; then
-    [[ "$REPLAY_SEED" == "0" ]] && do_seed=0
-  elif [[ -t 0 ]]; then
-    if confirm_yes "$(t seed_ask)"; then
-      do_seed=1
-    else
-      do_seed=0
-    fi
-  fi
+  do_seed="$pending_seed"
   save_last_start "$kind" "$d1" "$d2" "$do_seed"
   if [[ "$do_seed" -eq 1 ]]; then
     info "$(t seed)"

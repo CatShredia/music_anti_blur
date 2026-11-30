@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using System.Security.Claims;
 using MusicAntiBlur.Api.Http;
 
@@ -8,7 +9,7 @@ public static class QuotaEndpoints
     public static void MapQuotaEndpoints(this WebApplication app)
     {
         var v1 = app.MapGroup("/api/v1").RequireAuthorization();
-        var admin = v1.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole("admin"));
+        var admin = v1.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole("admin")).WithAdminAudit();
 
         v1.MapGet("/me/quota", async (QuotaService svc, ClaimsPrincipal user, CancellationToken ct) =>
             Results.Ok(await svc.GetUsageAsync(UserId(user), ct)));

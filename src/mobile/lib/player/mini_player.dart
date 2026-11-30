@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../catalog/catalog_screens.dart';
 import '../overrides/override_models.dart';
 import '../theme.dart';
+import 'cover_color.dart';
 import 'player_controller.dart';
 import 'player_nav.dart';
 
@@ -80,86 +81,189 @@ class MiniPlayerBar extends StatelessWidget {
             : player.followingRemote
                 ? (player.playing ? 'Играет на другом устройстве' : 'На другом устройстве')
                 : sourceLabel(player.resolvedSource ?? player.queue.current?.sourcePreference ?? 'auto');
-        return Material(
-          color: VizeColors.bgElevated,
-          child: InkWell(
-            onTap: () => openPlayer(context),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: VizeColors.stroke)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                child: Row(
-                children: [
-                  CatalogCover(
-                    coverUrl: idle ? null : player.coverUrl,
-                    height: 40,
-                    width: 40,
-                    icon: idle ? Icons.music_note_outlined : Icons.album_outlined,
-                    iconSize: 22,
-                    radius: 8,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: idle ? VizeColors.accentMuted : VizeColors.text,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: VizeColors.accentMuted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: idle
-                        ? 'Нет трека'
-                        : player.followingRemote
-                            ? 'Управляется на другом устройстве'
-                            : (player.playing ? 'Пауза' : 'Play'),
-                    onPressed: player.canTogglePlay ? () => player.togglePlay() : null,
-                    icon: Icon(
-                      player.playing ? Icons.pause : Icons.play_arrow,
-                      color: player.canTogglePlay ? VizeColors.accent : VizeColors.accentDim,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Следующий',
-                    onPressed: idle || !player.canSkipNext ? null : () => _next(context, player),
-                    icon: Icon(
-                      Icons.skip_next,
-                      color: !idle && player.canSkipNext ? VizeColors.accent : VizeColors.accentDim,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            ),
-          ),
+        final totalMs = player.duration.inMilliseconds;
+        return MiniPlayerView(
+          title: title,
+          subtitle: subtitle,
+          coverUrl: idle ? null : player.coverUrl,
+          idle: idle,
+          playing: player.playing,
+          progress: totalMs <= 0 ? 0 : (player.position.inMilliseconds / totalMs).clamp(0.0, 1.0),
+          canTogglePlay: player.canTogglePlay,
+          canSkipNext: !idle && player.canSkipNext,
+          canSkipPrevious: !idle && player.canSkipPrevious,
+          playTooltip: idle
+              ? 'Нет трека'
+              : player.followingRemote
+                  ? 'Управляется на другом устройстве'
+                  : (player.playing ? 'Пауза' : 'Play'),
+          onOpen: () => openPlayer(context),
+          onTogglePlay: () => player.togglePlay(),
+          onNext: () => _run(context, player.next),
+          onPrevious: () => _run(context, player.previous),
         );
       },
     );
   }
 
-  Future<void> _next(BuildContext context, PlayerController player) async {
+  static Future<void> _run(BuildContext context, Future<void> Function() action) async {
     try {
-      await player.next();
+      await action();
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
+  }
+}
+
+/// Плавающий мини-плеер: радиус 8, отступы 8, высота 64, прогресс 2 px снизу.
+/// Фон берётся из цвета обложки (с контрастом >= 4.5 к тексту), без обложки это `surface`.
+/// Свайп влево/вправо переключает трек, тап открывает плеер.
+class MiniPlayerView extends StatelessWidget {
+  const MiniPlayerView({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.onOpen,
+    required this.onTogglePlay,
+    required this.onNext,
+    required this.onPrevious,
+    this.coverUrl,
+    this.idle = false,
+    this.playing = false,
+    this.progress = 0,
+    this.canTogglePlay = true,
+    this.canSkipNext = true,
+    this.canSkipPrevious = true,
+    this.playTooltip = 'Play',
+  });
+
+  final String title;
+  final String subtitle;
+  final String? coverUrl;
+  final bool idle;
+  final bool playing;
+  final double progress;
+  final bool canTogglePlay;
+  final bool canSkipNext;
+  final bool canSkipPrevious;
+  final String playTooltip;
+  final VoidCallback onOpen;
+  final VoidCallback onTogglePlay;
+  final VoidCallback onNext;
+  final VoidCallback onPrevious;
+
+  static const _swipeVelocity = 250.0;
+
+  void _onDragEnd(DragEndDetails details) {
+    final v = details.primaryVelocity ?? 0;
+    if (v <= -_swipeVelocity && canSkipNext) {
+      onNext();
+    } else if (v >= _swipeVelocity && canSkipPrevious) {
+      onPrevious();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return CoverColorBuilder(
+      coverUrl: coverUrl,
+      builder: (context, cover) {
+        final base = cover == null ? context.vize.surface : adjustForContrast(cover, scheme.onSurface);
+        final secondary = context.vize.textSecondary;
+        return Padding(
+          padding: const EdgeInsets.all(8),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: _onDragEnd,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 400),
+              height: 64,
+              decoration: BoxDecoration(
+                color: base,
+                borderRadius: BorderRadius.circular(VizeRadii.card),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: InkWell(
+                      onTap: onOpen,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
+                        child: Row(
+                          children: [
+                            Hero(
+                              tag: playerCoverHeroTag,
+                              child: CatalogCover(
+                                coverUrl: coverUrl,
+                                height: 40,
+                                width: 40,
+                                icon: idle ? Icons.music_note_outlined : Icons.album_outlined,
+                                iconSize: 22,
+                                radius: VizeRadii.cover,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontSize: 14, color: scheme.onSurface),
+                                  ),
+                                  Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: secondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: playTooltip,
+                              onPressed: canTogglePlay ? onTogglePlay : null,
+                              icon: Icon(
+                                playing ? Icons.pause : Icons.play_arrow,
+                                color: canTogglePlay ? scheme.onSurface : secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 2,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: ColoredBox(color: scheme.onSurface.withValues(alpha: 0.25))),
+                        FractionallySizedBox(
+                          widthFactor: progress.clamp(0.0, 1.0),
+                          child: ColoredBox(color: scheme.onSurface),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }

@@ -1,3 +1,4 @@
+using MusicAntiBlur.Api.Audit;
 using System.Security.Claims;
 using MusicAntiBlur.Api.Http;
 using MusicAntiBlur.Api.Uploads;
@@ -9,7 +10,7 @@ public static class CatalogUploadEndpoints
     public static void MapCatalogMediaEndpoints(this WebApplication app)
     {
         var v1 = app.MapGroup("/api/v1").RequireAuthorization();
-        var admin = v1.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole("admin"));
+        var admin = v1.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole("admin")).WithAdminAudit();
 
         v1.MapPost("/tracks/{id:guid}/playback-url", async (
             Guid id,

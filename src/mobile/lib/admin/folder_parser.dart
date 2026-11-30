@@ -24,6 +24,16 @@ class ParsedTrack {
   String title;
 }
 
+/// Как поступить с альбомом, который уже есть в каталоге у этого исполнителя.
+enum DuplicateMode { skip, addMissing }
+
+class ExistingAlbum {
+  const ExistingAlbum({required this.id, required this.title});
+
+  final String id;
+  final String title;
+}
+
 class ParsedAlbum {
   ParsedAlbum({
     required this.folder,
@@ -38,6 +48,23 @@ class ParsedAlbum {
   String? artist;
   PickedFile? cover;
   final List<ParsedTrack> tracks;
+
+  /// Заполняется проверкой дублей перед стартом.
+  ExistingAlbum? existing;
+  DuplicateMode duplicateMode = DuplicateMode.skip;
+
+  bool get hasArtist => (artist ?? '').trim().isNotEmpty;
+}
+
+final _artistTitle = RegExp(r'^(.+?)\s+[-–—]\s+(.+)$');
+
+/// Шаблон имени `Исполнитель - Название` (после снятия номера). `null`, если шаблон не подошёл.
+({String artist, String title})? splitArtistTitle(String name) {
+  final m = _artistTitle.firstMatch(name.trim());
+  if (m == null) {
+    return null;
+  }
+  return (artist: m.group(1)!.trim(), title: m.group(2)!.trim());
 }
 
 const audioExtensions = {'mp3', 'm4a', 'mp4', 'flac', 'wav', 'ogg', 'aac', 'opus'};
@@ -117,15 +144,65 @@ List<ParsedAlbum> parseAlbums(List<PickedFile> files) {
     tracks.sort((a, b) => a.number.compareTo(b.number));
 
     final parts = dir.isEmpty ? <String>[] : dir.split('/');
-    albums.add(
-      ParsedAlbum(
-        folder: dir,
-        title: parts.isEmpty ? 'Без названия' : parts.last,
-        artist: parts.length >= 2 ? parts[parts.length - 2] : null,
-        cover: cover,
-        tracks: tracks,
-      ),
-    );
+    if (parts.length >= 2) {
+      // Структура Исполнитель/Альбом/трек.
+      albums.add(
+        ParsedAlbum(folder: dir, title: parts.last, artist: parts[parts.length - 2], cover: cover, tracks: tracks),
+      );
+      continue;
+    }
+
+    // Нет папки исполнителя: пробуем шаблон `Исполнитель - Название` в именах треков.
+    final split = {for (final t in tracks) t: splitArtistTitle(t.title)};
+    void retitle(ParsedTrack t) {
+      final sp = split[t];
+      if (sp != null) {
+        t.title = sp.title;
+      }
+    }
+
+    if (parts.isEmpty) {
+      // Россыпь файлов без папки: по группе на каждого найденного исполнителя + группа без исполнителя.
+      final byArtist = <String, List<ParsedTrack>>{};
+      final display = <String, String>{};
+      final unknown = <ParsedTrack>[];
+      for (final t in tracks) {
+        final sp = split[t];
+        if (sp == null) {
+          unknown.add(t);
+        } else {
+          final key = sp.artist.toLowerCase();
+          display.putIfAbsent(key, () => sp.artist);
+          byArtist.putIfAbsent(key, () => []).add(t);
+        }
+      }
+      final single = byArtist.length + (unknown.isEmpty ? 0 : 1) == 1;
+      for (final e in byArtist.entries) {
+        e.value.forEach(retitle);
+        albums.add(
+          ParsedAlbum(
+            folder: dir,
+            title: 'Без названия',
+            artist: display[e.key],
+            cover: single ? cover : null,
+            tracks: e.value,
+          ),
+        );
+      }
+      if (unknown.isNotEmpty) {
+        albums.add(ParsedAlbum(folder: dir, title: 'Без названия', cover: single ? cover : null, tracks: unknown));
+      }
+      continue;
+    }
+
+    // Плоская папка `Альбом`: исполнитель определён, только если шаблон подошёл всем трекам и совпал.
+    final artists = {for (final sp in split.values) sp?.artist.toLowerCase()};
+    String? artist;
+    if (artists.length == 1 && artists.first != null) {
+      artist = split.values.first!.artist;
+      tracks.forEach(retitle);
+    }
+    albums.add(ParsedAlbum(folder: dir, title: parts.last, artist: artist, cover: cover, tracks: tracks));
   }
   return albums;
 }

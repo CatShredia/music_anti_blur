@@ -8,3 +8,6 @@ void openPlayer(BuildContext context) {
   }
   router.push('/player');
 }
+
+/// Общий тег Hero обложки: мини-плеер -> полноэкранный плеер.
+const playerCoverHeroTag = 'player-cover';

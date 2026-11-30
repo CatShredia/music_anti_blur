@@ -1,3 +1,4 @@
+import '../errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -46,7 +47,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         return;
       }
       setState(() {
-        _error = e is ApiException ? e.localizedMessage : e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }
@@ -59,19 +60,18 @@ class _DevicesScreenState extends State<DevicesScreen> {
     return '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')} $hh:$mm';
   }
 
-  String _label(String id) => id.length <= 8 ? id : id.substring(0, 8);
 
   Future<void> _revoke(DeviceSession device) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: VizeColors.bgElevated,
+        backgroundColor: context.vize.bgElevated,
         title: Text(device.current ? 'Выйти на этом устройстве?' : 'Отключить устройство?'),
         content: Text(
           device.current
               ? 'Сессия на этом телефоне или компьютере будет закрыта.'
-              : 'Устройство ${_label(device.deviceId)} выйдет из аккаунта.',
-          style: const TextStyle(color: VizeColors.accentMuted),
+              : '${deviceTitle(device)} выйдет из аккаунта.',
+          style: TextStyle(color: context.vize.accentMuted),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
@@ -111,7 +111,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
   @override
   Widget build(BuildContext context) {
     return VizeScaffold(
-      tabIndex: 3,
       header: const VizeHeader(title: 'Устройства', showBack: true),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -121,7 +120,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(_error!, style: const TextStyle(color: VizeColors.danger)),
+                      Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 16),
                       VizePrimaryButton(label: 'Повторить', onPressed: _load),
                     ],
@@ -132,13 +131,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                     children: [
-                      const Text(
+                      Text(
                         'Здесь сессии, которые ещё могут входить. Отключение закрывает сеанс на этом устройстве.',
-                        style: TextStyle(color: VizeColors.accentMuted),
+                        style: TextStyle(color: context.vize.accentMuted),
                       ),
                       const SizedBox(height: 16),
                       if (_devices.isEmpty)
-                        const Text('Активных устройств нет', style: TextStyle(color: VizeColors.accentMuted))
+                        Text('Активных устройств нет', style: TextStyle(color: context.vize.accentMuted))
                       else
                         ..._devices.map(
                           (device) => Padding(
@@ -146,21 +145,31 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             child: VizeCard(
                               child: Row(
                                 children: [
-                                  const Icon(Icons.devices_outlined, color: VizeColors.accentMuted),
+                                  Icon(Icons.devices_outlined, color: context.vize.accentMuted),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          device.current ? 'Это устройство' : 'Устройство ${_label(device.deviceId)}',
+                                          deviceTitle(device),
                                           style: Theme.of(context).textTheme.titleMedium,
                                         ),
+                                        if (device.current)
+                                          Text('Это устройство', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13)),
                                         const SizedBox(height: 2),
                                         Text(
-                                          _when(device.lastSeenAt),
-                                          style: const TextStyle(color: VizeColors.accentMuted, fontSize: 13),
+                                          [
+                                            if (device.signedInAt != null) 'Вход ${_when(device.signedInAt!)}',
+                                            'Активность ${_when(device.lastSeenAt)}',
+                                          ].join(' · '),
+                                          style: TextStyle(color: context.vize.accentMuted, fontSize: 13),
                                         ),
+                                        if (device.ip != null)
+                                          Text(
+                                            'IP ${device.ip}',
+                                            style: TextStyle(color: context.vize.accentMuted, fontSize: 12),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -168,7 +177,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                                     onPressed: _busyId == null ? () => _revoke(device) : null,
                                     child: Text(
                                       _busyId == device.deviceId ? '…' : 'Отключить',
-                                      style: const TextStyle(color: VizeColors.danger),
+                                      style: TextStyle(color: Theme.of(context).colorScheme.error),
                                     ),
                                   ),
                                 ],
@@ -181,4 +190,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
     );
   }
+}
+
+/// Название устройства: из журнала входов, иначе короткий идентификатор.
+String deviceTitle(DeviceSession device) {
+  final name = device.name;
+  if (name != null && name.isNotEmpty) {
+    return name;
+  }
+  final id = device.deviceId;
+  return 'Устройство ${id.length <= 8 ? id : id.substring(0, 8)}';
 }

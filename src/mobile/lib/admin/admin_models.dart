@@ -8,8 +8,10 @@ class AdminTrackRow {
     required this.totalRenditions,
     this.durationMs,
     this.isrc,
+    this.updatedAt,
   });
 
+  final DateTime? updatedAt;
   final String id;
   final String title;
   final int trackNumber;
@@ -30,6 +32,7 @@ class AdminTrackRow {
         status: json['status'] as String? ?? 'none',
         readyRenditions: (json['readyRenditions'] as num?)?.toInt() ?? 0,
         totalRenditions: (json['totalRenditions'] as num?)?.toInt() ?? 0,
+        updatedAt: json['updatedAt'] == null ? null : DateTime.tryParse(json['updatedAt'] as String),
       );
 }
 
@@ -58,6 +61,33 @@ class DeletedTrack {
         trackNumber: (json['trackNumber'] as num).toInt(),
         artistName: (json['artist'] as Map<String, dynamic>)['name'] as String,
         albumTitle: (json['album'] as Map<String, dynamic>)['title'] as String,
+        deletedAt: DateTime.parse(json['deletedAt'] as String),
+        purgeAt: DateTime.parse(json['purgeAt'] as String),
+      );
+}
+
+class DeletedAlbum {
+  DeletedAlbum({
+    required this.id,
+    required this.title,
+    required this.artistName,
+    required this.trackCount,
+    required this.deletedAt,
+    required this.purgeAt,
+  });
+
+  final String id;
+  final String title;
+  final String artistName;
+  final int trackCount;
+  final DateTime deletedAt;
+  final DateTime purgeAt;
+
+  factory DeletedAlbum.fromJson(Map<String, dynamic> json) => DeletedAlbum(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        artistName: (json['artist'] as Map<String, dynamic>)['name'] as String,
+        trackCount: (json['trackCount'] as num).toInt(),
         deletedAt: DateTime.parse(json['deletedAt'] as String),
         purgeAt: DateTime.parse(json['purgeAt'] as String),
       );

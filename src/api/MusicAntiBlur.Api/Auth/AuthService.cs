@@ -22,7 +22,8 @@ public sealed class AuthService(
     IConnectionMultiplexer redis,
     IPlaybackHubPublisher hub,
     TwoFactorService twoFactor,
-    ILogger<AuthService> logger)
+    ILogger<AuthService> logger,
+    AvatarService? avatars = null)
 {
     private static readonly User DummyUser = new() { Id = Guid.Empty };
     private static readonly string DummyHash = new PasswordHasher<User>().HashPassword(DummyUser, "dummy-password-not-used");
@@ -60,6 +61,7 @@ public sealed class AuthService(
             Login = login,
             Email = email,
             Role = "user",
+            AvatarColor = AvatarPalette.Random(),
             CreatedAt = now,
             UpdatedAt = now,
             Settings = new UserSettings { PreferredQuality = "auto", UpdatedAt = now },
@@ -246,8 +248,27 @@ public sealed class AuthService(
             .Select(g => new { DeviceId = g.Key, LastSeenAt = g.Max(t => t.CreatedAt) })
             .OrderByDescending(x => x.LastSeenAt)
             .ToListAsync(ct);
+        var ids = rows.Select(r => (Guid?)r.DeviceId).ToList();
+        // Последний успешный вход на каждом устройстве: откуда название (User-Agent) и IP.
+        var logins = await db.LoginEvents.AsNoTracking()
+            .Where(e => e.UserId == userId && e.Result == "success" && ids.Contains(e.DeviceId))
+            .Select(e => new { e.DeviceId, e.At, e.Ip, e.UserAgent })
+            .ToListAsync(ct);
+        var byDevice = logins
+            .GroupBy(l => l.DeviceId!.Value)
+            .ToDictionary(g => g.Key, g => g.MaxBy(l => l.At)!);
         return rows
-            .Select(x => new DeviceSessionDto(x.DeviceId, x.LastSeenAt, x.DeviceId == currentDeviceId))
+            .Select(x =>
+            {
+                var login = byDevice.GetValueOrDefault(x.DeviceId);
+                return new DeviceSessionDto(
+                    x.DeviceId,
+                    x.LastSeenAt,
+                    x.DeviceId == currentDeviceId,
+                    login is null ? null : LoginNotice.DescribeUserAgent(login.UserAgent),
+                    login?.At,
+                    login?.Ip);
+            })
             .ToList();
     }
 
@@ -654,8 +675,8 @@ public sealed class AuthService(
         throw new ApiException(503, "dependency_unavailable", "Could not allocate a confirmation code.");
     }
 
-    private static UserDto ToDto(User user) =>
-        new(user.Id, user.Login, user.Email, user.Role, user.EmailVerifiedAt);
+    private UserDto ToDto(User user) =>
+        new(user.Id, user.Login, user.Email, user.Role, user.EmailVerifiedAt, avatars?.Url(user.AvatarObjectKey), user.AvatarColor);
 }
 
 public sealed record RegisterRequest(string? Login, string? Email, string? Password);
@@ -664,14 +685,28 @@ public sealed record CodeRequest(string? Code);
 public sealed record RefreshRequest(string? RefreshToken);
 public sealed record LogoutRequest(string? RefreshToken);
 
-public sealed record DeviceSessionDto(Guid DeviceId, DateTimeOffset LastSeenAt, bool Current);
+/// <summary>Активное устройство: <c>Name</c>, <c>SignedInAt</c> и <c>Ip</c> — из последнего успешного входа (null, если журнал уже очищен).</summary>
+public sealed record DeviceSessionDto(
+    Guid DeviceId,
+    DateTimeOffset LastSeenAt,
+    bool Current,
+    string? Name = null,
+    DateTimeOffset? SignedInAt = null,
+    string? Ip = null);
 public sealed record ForgotRequest(string? Email);
 public sealed record ResetRequest(string? Code, string? NewPassword);
 public sealed record EmailOnlyRequest(string? Email);
 public sealed record BindEmailRequest(string? Email, string? CurrentPassword);
 public sealed record BindLoginRequest(string? Login, string? CurrentPassword);
 public sealed record UpdateSettingsRequest(string? PreferredQuality);
-public sealed record UserDto(Guid Id, string? Login, string? Email, string Role, DateTimeOffset? EmailVerifiedAt);
+public sealed record UserDto(
+    Guid Id,
+    string? Login,
+    string? Email,
+    string Role,
+    DateTimeOffset? EmailVerifiedAt,
+    string? AvatarUrl = null,
+    string? AvatarColor = null);
 public sealed record SessionResponse(
     string AccessToken,
     DateTimeOffset AccessExpiresAt,

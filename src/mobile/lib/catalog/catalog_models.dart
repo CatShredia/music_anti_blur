@@ -386,6 +386,8 @@ class PlaylistDetail {
     this.ownerName,
     this.inLibrary = false,
     this.coverUrls = const [],
+    this.ownerAvatarUrl,
+    this.ownerAvatarColor,
   });
 
   final String id;
@@ -402,6 +404,8 @@ class PlaylistDetail {
   final String? ownerName;
   final bool inLibrary;
   final List<String> coverUrls;
+  final String? ownerAvatarUrl;
+  final String? ownerAvatarColor;
 
   bool get isLiked => kind == 'liked';
 
@@ -423,6 +427,8 @@ class PlaylistDetail {
         ownerName: json['ownerName'] as String?,
         inLibrary: json['inLibrary'] as bool? ?? false,
         coverUrls: (json['coverUrls'] as List<dynamic>? ?? const []).whereType<String>().toList(),
+        ownerAvatarUrl: json['ownerAvatarUrl'] as String?,
+        ownerAvatarColor: json['ownerAvatarColor'] as String?,
       );
 }
 

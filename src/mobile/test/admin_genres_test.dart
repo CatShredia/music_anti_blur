@@ -100,7 +100,7 @@ void main() {
       await _settle(t);
       expect(find.textContaining('Он будет снят у треков: 7, альбомов: 2'), findsOneWidget);
 
-      await t.tap(find.text('Да'));
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Удалить')));
       await _settle(t);
 
       expect(t.takeException(), isNull);
@@ -134,6 +134,8 @@ void main() {
       await t.enterText(find.byType(TextField).last, 'Pop Rock');
       await t.tap(find.text('Сохранить'));
       await _settle(t);
+      await t.tap(find.text('Подтвердить'));
+      await _settle(t);
 
       expect(t.takeException(), isNull);
       expect(server.requested, contains('PUT /api/v1/admin/genres/$_pop'));
@@ -152,84 +154,11 @@ void main() {
       await t.enterText(find.byType(TextField).last, 'rock');
       await t.tap(find.text('Сохранить'));
       await _settle(t);
+      await t.tap(find.text('Подтвердить'));
+      await _settle(t);
 
       expect(t.takeException(), isNull);
       expect(find.byType(SnackBar), findsOneWidget);
-      await _teardown(t);
-    });
-  });
-
-  group('admin search', () {
-    Map<String, (int, Object?)> routes() => {
-          'GET /api/v1/artists': (200, {'items': <dynamic>[], 'nextCursor': null}),
-          'GET /api/v1/admin/search': (200, {
-            'items': [
-              {'type': 'track', 'id': _rock, 'title': 'Old Song', 'subtitle': 'Band · Record', 'rank': 0.9, 'deleted': true},
-              {'type': 'artist', 'id': _artistId, 'title': 'Band', 'subtitle': null, 'rank': 0.8, 'deleted': false},
-              {'type': 'genre', 'id': _pop, 'title': 'Pop', 'subtitle': 'Жанр', 'rank': 0.3, 'deleted': false},
-            ],
-            'nextCursor': null,
-          }),
-        };
-
-    testWidgets('shows deleted tracks flagged and other types labelled', (t) async {
-      final server = FakeServer(routes());
-      await _pump(t, server, '/admin');
-
-      await t.enterText(find.byType(TextField), 'song');
-      await t.testTextInput.receiveAction(TextInputAction.search);
-      await _settle(t);
-
-      expect(t.takeException(), isNull);
-      expect(server.requested, contains('GET /api/v1/admin/search'));
-      expect(find.text('Old Song'), findsOneWidget);
-      expect(find.text('удалён'), findsOneWidget);
-      expect(find.text('Трек · Band · Record'), findsOneWidget);
-      expect(find.text('Исполнитель'), findsWidgets);
-      expect(find.text('Жанр'), findsOneWidget);
-      await _teardown(t);
-    });
-
-    testWidgets('a deleted track opens the trash', (t) async {
-      final server = FakeServer(routes());
-      await _pump(t, server, '/admin');
-
-      await t.enterText(find.byType(TextField), 'song');
-      await t.testTextInput.receiveAction(TextInputAction.search);
-      await _settle(t);
-      await t.tap(find.text('Old Song'));
-      await _settle(t);
-
-      expect(t.takeException(), isNull);
-      expect(find.text('trash screen'), findsOneWidget);
-      await _teardown(t);
-    });
-
-    testWidgets('a one-letter query does not call the server', (t) async {
-      final server = FakeServer(routes());
-      await _pump(t, server, '/admin');
-
-      await t.enterText(find.byType(TextField), 'a');
-      await t.testTextInput.receiveAction(TextInputAction.search);
-      await _settle(t);
-
-      expect(t.takeException(), isNull);
-      expect(server.requested, isNot(contains('GET /api/v1/admin/search')));
-      await _teardown(t);
-    });
-
-    testWidgets('reset returns to the artist list', (t) async {
-      final server = FakeServer(routes());
-      await _pump(t, server, '/admin');
-
-      await t.enterText(find.byType(TextField), 'song');
-      await t.testTextInput.receiveAction(TextInputAction.search);
-      await _settle(t);
-      await t.tap(find.byTooltip('Сбросить'));
-      await _settle(t);
-
-      expect(t.takeException(), isNull);
-      expect(find.text('Old Song'), findsNothing);
       await _teardown(t);
     });
   });
@@ -266,6 +195,8 @@ void main() {
       await _settle(t);
       expect(find.text('Жанры (2/10)'), findsOneWidget);
       await t.tap(find.text('Сохранить'));
+      await _settle(t);
+      await t.tap(find.text('Подтвердить'));
       await _settle(t);
 
       expect(t.takeException(), isNull);

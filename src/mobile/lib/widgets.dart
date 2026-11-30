@@ -1,3 +1,4 @@
+import 'errors/error_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -37,12 +38,12 @@ class FormFeedback {
         banner: error.useBanner ? error.localizedMessage : null,
       );
     }
-    return FormFeedback(banner: '$error');
+    return FormFeedback(banner: errorText(error));
   }
 }
 
 void showVizeError(BuildContext context, Object error) {
-  final text = error is ApiException ? error.localizedMessage : '$error';
+  final text = errorText(error);
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
@@ -62,11 +63,20 @@ class VizeFormBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: VizeColors.dangerBg,
+        color: context.vize.dangerBg,
         borderRadius: BorderRadius.circular(VizeRadii.field),
-        border: Border.all(color: VizeColors.danger.withValues(alpha: 0.4)),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.error.withValues(alpha: 0.4),
+        ),
       ),
-      child: Text(message, style: const TextStyle(color: VizeColors.danger, fontSize: 14, height: 1.35)),
+      child: Text(
+        message,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.error,
+          fontSize: 14,
+          height: 1.35,
+        ),
+      ),
     );
   }
 }
@@ -138,7 +148,7 @@ class VizeLogo extends StatelessWidget {
       style: TextStyle(
         fontSize: size,
         fontWeight: FontWeight.w700,
-        color: VizeColors.accent,
+        color: Theme.of(context).colorScheme.primary,
         letterSpacing: -0.4,
         height: 1,
       ),
@@ -177,7 +187,11 @@ class VizeHeader extends StatelessWidget {
                 IconButton(
                   tooltip: 'Назад',
                   onPressed: onBack ?? () => popOrGo(context, '/home'),
-                  icon: const Icon(Icons.chevron_left, size: 28, color: VizeColors.accentMuted),
+                  icon: Icon(
+                    Icons.chevron_left,
+                    size: 28,
+                    color: context.vize.accentMuted,
+                  ),
                 )
               else if (showLogo)
                 const Padding(
@@ -193,12 +207,26 @@ class VizeHeader extends StatelessWidget {
           if (title != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Text(title!, style: Theme.of(context).textTheme.headlineLarge),
+              child: Text(
+                title!,
+                style: Theme.of(context).textTheme.headlineLarge,
+              ),
             ),
         ],
       ),
     );
   }
+}
+
+/// Маркер: экран отрисован внутри оболочки (таб-бар и мини-плеер даёт [AppChrome]).
+class ShellMarker extends InheritedWidget {
+  const ShellMarker({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ShellMarker>() != null;
+
+  @override
+  bool updateShouldNotify(ShellMarker oldWidget) => false;
 }
 
 class VizeScaffold extends StatelessWidget {
@@ -217,7 +245,8 @@ class VizeScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = showMiniPlayer || tabIndex != null
+    final inShell = ShellMarker.of(context);
+    final bottom = !inShell && (showMiniPlayer || tabIndex != null)
         ? SafeArea(
             top: false,
             child: Column(
@@ -230,10 +259,10 @@ class VizeScaffold extends StatelessWidget {
           )
         : null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: VizeTheme.overlay,
+      value: VizeTheme.overlayFor(Theme.of(context).brightness),
       child: Scaffold(
         body: SafeArea(
-          bottom: bottom == null,
+          bottom: bottom == null && !inShell,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -248,58 +277,46 @@ class VizeScaffold extends StatelessWidget {
   }
 }
 
+/// Нижняя навигация: Главная, Поиск, Медиатека.
 class VizeTabBar extends StatelessWidget {
-  const VizeTabBar({super.key, required this.index});
+  const VizeTabBar({super.key, required this.index, this.onSelect});
 
   final int index;
 
+  /// Если null, переход делается через `context.go` по [tabRoutes].
+  final ValueChanged<int>? onSelect;
+
+  static const tabRoutes = ['/home', '/search', '/library'];
+  static const _items = [
+    (Icons.home_outlined, Icons.home, 'Главная'),
+    (Icons.search, Icons.search, 'Поиск'),
+    (Icons.library_music_outlined, Icons.library_music, 'Медиатека'),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: _TabItem(
-              icon: Icons.home_outlined,
-              label: 'Дом',
-              selected: index == 0,
-              onTap: () => context.go('/home'),
-            ),
-          ),
-          Expanded(
-            child: _TabItem(
-              icon: Icons.search,
-              label: 'Поиск',
-              selected: index == 1,
-              onTap: () => context.go('/search'),
-            ),
-          ),
-          Expanded(
-            child: _TabItem(
-              icon: Icons.library_music_outlined,
-              label: 'Библиотека',
-              selected: index == 4,
-              onTap: () => context.go('/library'),
-            ),
-          ),
-          Expanded(
-            child: _TabItem(
-              icon: Icons.history,
-              label: 'История',
-              selected: index == 2,
-              onTap: () => context.go('/history'),
-            ),
-          ),
-          Expanded(
-            child: _TabItem(
-              icon: Icons.menu,
-              label: 'Меню',
-              selected: index == 3,
-              onTap: () => context.go('/settings'),
-            ),
-          ),
-        ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.vize.bgElevated,
+        border: Border(top: BorderSide(color: context.vize.stroke)),
+      ),
+      child: SizedBox(
+        height: 64,
+        child: Row(
+          children: [
+            for (var i = 0; i < _items.length; i++)
+              Expanded(
+                child: _TabItem(
+                  icon: index == i ? _items[i].$2 : _items[i].$1,
+                  label: _items[i].$3,
+                  selected: index == i,
+                  onTap: () => onSelect != null
+                      ? onSelect!(i)
+                      : context.go(tabRoutes[i]),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -320,38 +337,32 @@ class _TabItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? VizeColors.textOnAccent : VizeColors.accentMuted;
-    final child = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 20, color: color),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
-        ),
-      ],
-    );
-    if (!selected) {
-      return InkWell(
+    final scheme = Theme.of(context).colorScheme;
+    final iconColor = selected ? scheme.primary : context.vize.textSecondary;
+    final textColor = selected ? scheme.onSurface : context.vize.textSecondary;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(VizeRadii.pill),
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: child),
-      );
-    }
-    return Center(
-      child: Material(
-        color: VizeColors.accent,
-        borderRadius: BorderRadius.circular(VizeRadii.pill),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(VizeRadii.pill),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: child,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 22, color: iconColor),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -373,9 +384,15 @@ class VizeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? VizeColors.accent : Colors.transparent,
+      color: selected
+          ? Theme.of(context).colorScheme.primary
+          : Colors.transparent,
       shape: StadiumBorder(
-        side: BorderSide(color: selected ? VizeColors.accent : VizeColors.accentDim),
+        side: BorderSide(
+          color: selected
+              ? Theme.of(context).colorScheme.primary
+              : context.vize.textSecondary,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
@@ -387,7 +404,9 @@ class VizeChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: selected ? VizeColors.textOnAccent : VizeColors.accentMuted,
+              color: selected
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : context.vize.accentMuted,
             ),
           ),
         ),
@@ -410,9 +429,17 @@ class IdentifierTypeField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        VizeChip(label: 'Email', selected: value == 'email', onTap: () => onChanged('email')),
+        VizeChip(
+          label: 'Email',
+          selected: value == 'email',
+          onTap: () => onChanged('email'),
+        ),
         const SizedBox(width: 8),
-        VizeChip(label: 'Логин', selected: value == 'login', onTap: () => onChanged('login')),
+        VizeChip(
+          label: 'Логин',
+          selected: value == 'login',
+          onTap: () => onChanged('login'),
+        ),
       ],
     );
   }
@@ -453,7 +480,11 @@ class _VizePasswordFieldState extends State<VizePasswordField> {
         suffixIcon: IconButton(
           tooltip: _obscure ? 'Показать пароль' : 'Скрыть пароль',
           onPressed: () => setState(() => _obscure = !_obscure),
-          icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+          icon: Icon(
+            _obscure
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined,
+          ),
         ),
       ),
     );
@@ -505,15 +536,119 @@ class VizePrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+        maximumSize: const Size.fromHeight(52),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
       onPressed: busy ? null : onPressed,
       child: busy
-          ? const SizedBox(
+          ? SizedBox(
               width: 22,
               height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2, color: VizeColors.textOnAccent),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: scheme.onPrimary,
+              ),
             )
           : Text(label),
+    );
+  }
+}
+
+/// Вторичная кнопка: outlined pill высотой 52.
+class VizeSecondaryButton extends StatelessWidget {
+  const VizeSecondaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+        maximumSize: const Size.fromHeight(52),
+        shape: const StadiumBorder(),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        side: BorderSide(color: context.vize.textSecondary),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      onPressed: onPressed,
+      child: Text(label),
+    );
+  }
+}
+
+/// Разделитель «или» между primary и secondary.
+class VizeOrDivider extends StatelessWidget {
+  const VizeOrDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Expanded(
+      child: Divider(height: 1, thickness: 1, color: context.vize.stroke),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Row(
+        children: [
+          line,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              'или',
+              style: TextStyle(fontSize: 12, color: context.vize.textSecondary),
+            ),
+          ),
+          line,
+        ],
+      ),
+    );
+  }
+}
+
+/// Текстовая ссылка 14/600, подчёркивание при наведении и фокусе, тап-зона от 40.
+class VizeLinkButton extends StatelessWidget {
+  const VizeLinkButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurface;
+    return TextButton(
+      onPressed: onPressed,
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        foregroundColor: WidgetStatePropertyAll(color),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        textStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            decoration:
+                states.contains(WidgetState.hovered) ||
+                    states.contains(WidgetState.focused)
+                ? TextDecoration.underline
+                : TextDecoration.none,
+          ),
+        ),
+      ),
+      child: Text(label),
     );
   }
 }
@@ -532,10 +667,10 @@ class VizeCard extends StatelessWidget {
       child: child,
     );
     return Material(
-      color: VizeColors.surface,
+      color: context.vize.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(VizeRadii.card),
-        side: const BorderSide(color: VizeColors.stroke),
+        side: BorderSide(color: context.vize.stroke),
       ),
       child: onTap == null
           ? body
@@ -570,14 +705,22 @@ class VizeSettingRow extends StatelessWidget {
       onTap: onTap,
       child: Row(
         children: [
-          Icon(icon, color: VizeColors.accentMuted),
+          Icon(icon, color: context.vize.accentMuted),
           const SizedBox(width: 12),
-          Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(
+            child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+          ),
           if (value != null)
-            Text(value!, style: const TextStyle(color: VizeColors.accent, fontWeight: FontWeight.w600)),
+            Text(
+              value!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ?trailing,
           if (onTap != null && trailing == null)
-            const Icon(Icons.chevron_right, color: VizeColors.accentMuted),
+            Icon(Icons.chevron_right, color: context.vize.accentMuted),
         ],
       ),
     );

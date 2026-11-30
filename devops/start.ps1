@@ -13,12 +13,17 @@
 .PARAMETER Device1
 .PARAMETER Device2
   chrome | windows | emulator | none | concrete flutter device id
+
+.PARAMETER Last
+  Alias -LastRun. Run the last configuration without asking (answers Y).
 #>
 param(
     [string]$Mode = "",
     [string]$Lang = "",
     [string]$Device1 = "",
-    [string]$Device2 = ""
+    [string]$Device2 = "",
+    [Alias("LastRun")]
+    [switch]$Last
 )
 
 $ErrorActionPreference = "Stop"
@@ -106,6 +111,7 @@ $script:Messages = @{
         seed_skip             = "Импорт no_commit/music пропущен."
         seed_fail             = "Импорт no_commit/music завершился с кодом {0}."
         replay_ask            = "Запустить конфигурацию с прошлого раза"
+        replay_missing        = "Прошлой конфигурации нет: -Last пропущен."
         replay_summary        = "Прошлый запуск: {0}. Устройства: {1}, {2}. Импорт музыки: {3}."
         replay_summary_publish = "Прошлый запуск: публикация (сервер без Flutter)."
         replay_seed_yes       = "да"
@@ -120,6 +126,9 @@ $script:Messages = @{
         emu_wait              = "Ждём Android-эмулятор в flutter devices..."
         emu_found             = "Эмулятор: {0}"
         emu_timeout           = "Эмулятор не появился в flutter devices за 120 с."
+        emu_cold              = "Перезапускаю эмулятор холодным запуском (Cold Boot)..."
+        emu_manual            = "Эмулятор не отвечает и после Cold Boot. Запустите его вручную (Android Studio -> Device Manager или flutter emulators --launch <id>); открыт терминал для flutter run."
+        emu_term_hint         = "Когда эмулятор загрузится: flutter devices, затем flutter run -d emulator-5554 (укажите свой id эмулятора)."
         emu_exe_missing       = "Не найден Android emulator ({0}). Проверьте ANDROID_HOME."
         flutter_pub           = "flutter pub get..."
         flutter_pub_offline   = "Нет сети (pub.dev) — flutter pub get пропускаем, используем локальный кэш."
@@ -213,6 +222,7 @@ $script:Messages = @{
         seed_skip             = "Skipping no_commit/music import."
         seed_fail             = "no_commit/music import exited with code {0}."
         replay_ask            = "Run the last configuration"
+        replay_missing        = "No previous configuration: -Last ignored."
         replay_summary        = "Last run: {0}. Devices: {1}, {2}. Music import: {3}."
         replay_summary_publish = "Last run: publish (server, no Flutter)."
         replay_seed_yes       = "yes"
@@ -227,6 +237,9 @@ $script:Messages = @{
         emu_wait              = "Waiting for Android emulator in flutter devices..."
         emu_found             = "Emulator: {0}"
         emu_timeout           = "Emulator did not appear in flutter devices within 120s."
+        emu_cold              = "Restarting emulator with Cold Boot..."
+        emu_manual            = "Emulator still unresponsive after Cold Boot. Start it manually (Android Studio Device Manager or flutter emulators --launch <id>); a terminal is open for flutter run."
+        emu_term_hint         = "Once the emulator is up: flutter devices, then flutter run -d emulator-5554 (use your emulator id)."
         emu_exe_missing       = "Android emulator not found ({0}). Check ANDROID_HOME."
         flutter_pub           = "flutter pub get..."
         flutter_pub_offline   = "No network (pub.dev) — skipping flutter pub get, using local cache."
@@ -861,7 +874,7 @@ function Get-PathFreeGigabytes([string]$Path) {
     }
 }
 
-function Start-AndroidEmulatorIfNeeded {
+function Start-AndroidEmulatorIfNeeded([bool]$ColdBoot = $false) {
     if (Get-AndroidEmulatorDeviceId) {
         Write-Info (T "emu_already")
         return
@@ -885,7 +898,9 @@ function Start-AndroidEmulatorIfNeeded {
     $errLog = Join-Path $RunDir "emulator-launch.err.log"
     $outLog = Join-Path $RunDir "emulator-launch.out.log"
     Remove-Item -Force -ErrorAction SilentlyContinue $errLog, $outLog
-    $proc = Start-Process -FilePath $exe -ArgumentList @("-avd", $avdId) -PassThru -RedirectStandardError $errLog -RedirectStandardOutput $outLog
+    $script:EmuProc = $null
+    $proc = Start-Process -FilePath $exe -ArgumentList $(if ($ColdBoot) { @("-avd", $avdId, "-no-snapshot-load") } else { @("-avd", $avdId) }) -PassThru -RedirectStandardError $errLog -RedirectStandardOutput $outLog
+    $script:EmuProc = $proc
     Start-Sleep -Seconds 5
     if ($proc.HasExited) {
         $detail = ""
@@ -914,7 +929,27 @@ function Wait-AndroidEmulatorDevice {
         }
         Start-Sleep -Seconds 3
     } while ((Get-Date) -lt $deadline)
-    throw (T "emu_timeout")
+    return $null
+}
+
+function Resolve-AndroidEmulator {
+    Start-AndroidEmulatorIfNeeded
+    $id = Wait-AndroidEmulatorDevice
+    if ($id) { return $id }
+    Write-Warn (T "emu_timeout")
+    Write-Warn (T "emu_cold")
+    if ($script:EmuProc -and -not $script:EmuProc.HasExited) {
+        & taskkill.exe /PID $script:EmuProc.Id /T /F 2>&1 | Out-Null
+    }
+    Start-Sleep -Seconds 3
+    Start-AndroidEmulatorIfNeeded -ColdBoot $true
+    $id = Wait-AndroidEmulatorDevice
+    if ($id) { return $id }
+    Write-Warn (T "emu_manual")
+    $mobileDir = $MobileDir
+    $banner = "Write-Host '$((T "emu_term_hint") -replace "'","''")' -ForegroundColor Yellow"
+    Start-Process -FilePath "powershell.exe" -WorkingDirectory $mobileDir -ArgumentList @("-NoExit", "-NoProfile", "-Command", $banner)
+    return $null
 }
 
 function Get-DeviceMenuOptions([bool]$ExcludeEmulator) {
@@ -1021,8 +1056,7 @@ function Expand-DeviceChoice([string]$Choice) {
         return $null
     }
     if ($Choice -eq "emulator:launch" -or $Choice -eq "emulator") {
-        Start-AndroidEmulatorIfNeeded
-        return Wait-AndroidEmulatorDevice
+        return Resolve-AndroidEmulator
     }
     if ($Choice -eq "chrome") {
         $rows = Get-FlutterDeviceRows
@@ -1103,6 +1137,26 @@ function Invoke-FlutterPubGet {
     }
 }
 
+# Подключённое по adb Android-устройство, не эмулятор.
+function Test-UsbAndroid([string]$Id) {
+    if ($Id -like 'emulator-*' -or -not (Get-Command adb -ErrorAction SilentlyContinue)) {
+        return $false
+    }
+    $lines = Invoke-NativeStdout "adb" @("devices")
+    return [bool](@($lines | Where-Object { $_ -match ('^' + [regex]::Escape($Id) + '\tdevice$') }).Count)
+}
+
+function Invoke-AdbReverseFor([string]$Id) {
+    [void](Invoke-NativeStdout "adb" @("-s", $Id, "reverse", "tcp:5080", "tcp:5080"))
+    $first = $LASTEXITCODE
+    [void](Invoke-NativeStdout "adb" @("-s", $Id, "reverse", "tcp:9000", "tcp:9000"))
+    if ($first -ne 0 -or $LASTEXITCODE -ne 0) {
+        Write-Warn (T "adb_reverse_fail")
+        return
+    }
+    Write-Info (T "adb_reverse_ok")
+}
+
 function Start-FlutterDev {
     param([string[]]$DeviceIds = @())
 
@@ -1122,7 +1176,13 @@ function Start-FlutterDev {
         }
         Write-Info (T "flutter_start" @($id))
         $safe = $id -replace '[^\w.-]', '-'
-        Start-FlutterWindow -Title "Music Anti Blur — Flutter ($id)" -DeviceId $id -PidName "flutter-$slot-$safe.pid" -RunPubGet $false
+        $extra = ""
+        if (Test-UsbAndroid $id) {
+            # Реальный телефон по USB не видит 10.0.2.2: пробрасываем порты и ходим на 127.0.0.1.
+            Invoke-AdbReverseFor $id
+            $extra = "--dart-define=API_BASE_URL=http://127.0.0.1:5080"
+        }
+        Start-FlutterWindow -Title "Music Anti Blur — Flutter ($id)" -DeviceId $id -PidName "flutter-$slot-$safe.pid" -RunPubGet $false -ExtraArgs $extra
     }
 }
 
@@ -1342,7 +1402,10 @@ $script:ReplayDevice2 = "none"
 $script:ReplaySeed = $true
 $lastStart = Get-LastStart
 $explicitArgs = [bool]($Mode -or $Lang -or $Device1 -or $Device2)
-if ($lastStart -and -not $explicitArgs) {
+if ($Last -and -not $lastStart) {
+    Write-Warn (T "replay_missing")
+}
+if ($lastStart -and ($Last -or -not $explicitArgs)) {
     $savedLang = [string]$lastStart["lang"]
     if ($savedLang -in @("en", "ru")) {
         $script:UiLang = $savedLang
@@ -1359,7 +1422,11 @@ if ($lastStart -and -not $explicitArgs) {
             $shown2 = if ($lastStart["device2"]) { [string]$lastStart["device2"] } else { "none" }
             Write-Info (T "replay_summary" @([string]$lastStart["kind"], $shown1, $shown2, $seedWord))
         }
-        $acceptReplay = Confirm-Yes (T "replay_ask")
+        if ($Last) {
+            Write-Host "$(T "replay_ask") [Y/N]: Y"
+        } else {
+            $acceptReplay = Confirm-Yes (T "replay_ask")
+        }
     }
     if ($acceptReplay) {
         $script:UseReplay = $true
@@ -1408,7 +1475,13 @@ if ($kind -eq "local") {
     }
 }
 
-$script:PendingSeed = if ($script:UseReplay) { $script:ReplaySeed } else { $true }
+$script:PendingSeed = if ($script:UseReplay) {
+    $script:ReplaySeed
+} elseif ($kind -eq "local" -and (Test-InteractivePrompt)) {
+    Confirm-Yes (T "seed_ask")
+} else {
+    $true
+}
 Save-LastStart $script:UiLang $kind $deviceChoices[0] $deviceChoices[1] $script:PendingSeed
 
 $needFlutter = $false
@@ -1446,13 +1519,7 @@ if ($kind -eq "publish") {
 Wait-Api
 
 if ($kind -eq "local") {
-    $doSeed = $true
-    if ($script:UseReplay) {
-        $doSeed = $script:ReplaySeed
-    } elseif (Test-InteractivePrompt) {
-        $doSeed = Confirm-Yes (T "seed_ask")
-    }
-    $script:PendingSeed = $doSeed
+    $doSeed = $script:PendingSeed
     Save-LastStart $script:UiLang $kind $deviceChoices[0] $deviceChoices[1] $doSeed
     if ($doSeed) {
         $seedScript = Join-Path $DevopsRoot "seed-local-music.ps1"

@@ -133,6 +133,11 @@ void main() {
     final api = _FakeApi(_routes({
       '/api/v1/me/playlists/$_id': (200, _playlist(isOwner: true)),
     }));
+    // Шапка плейлиста стала выше (название 32/700, круглый play): нужен высокий экран.
+    t.view.physicalSize = const Size(800, 1400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
 
     await _openLink(t, api, 'musicantiblur://app/playlist/$_id');
 
