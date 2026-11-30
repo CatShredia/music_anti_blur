@@ -1,6 +1,6 @@
 # Music Anti Blur — админ-инструменты, скрипты запуска и проверка квот
 
-Практическое руководство для разработчика и администратора. Что запускать, куда заходить и как проверить. Нормативные контракты — в [03-api-contract.md](03-api-contract.md) и [04-operations.md](04-operations.md); локальный запуск стека — в [05-local-setup.md](05-local-setup.md).
+Практическое руководство для разработчика и администратора. Что запускать, куда заходить и как проверить. Нормативные контракты — в [03-api-contract.md](../architecture/api-contract.md) и [04-operations.md](../operations/operations.md); локальный запуск стека — в [05-local-setup.md](../operations/local-setup.md).
 
 > **Веб-админка каталога** — раздел Flutter web, описан в [разделе 9](#9-веб-админка-каталога). Кроме неё «админ-панель» — это админ-API со Swagger, Hangfire Dashboard, Grafana и скрипты в `devops/`. Все они описаны ниже.
 
@@ -20,7 +20,7 @@
 
 ## 1. Доступы и адреса
 
-Адреса и учётные данные для локальной разработки (режим Development). Значения берутся из `.env` (шаблон — [.env.local.example](../.env.local.example)). **Не используйте их в проде.**
+Адреса и учётные данные для локальной разработки (режим Development). Значения берутся из `.env` (шаблон — [.env.local.example](../../.env.local.example)). **Не используйте их в проде.**
 
 | Что | Адрес | Вход |
 |---|---|---|
@@ -61,7 +61,7 @@ ADMIN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
   | python -c "import sys,json;print(json.load(sys.stdin)['accessToken'])")
 ```
 
-Если у админа включена 2FA, ответ будет `{ "twoFactorRequired": true, "challengeId": ... }`. Завершите вход через `POST /auth/2fa/verify` (см. [03-api-contract.md](03-api-contract.md) §2.3).
+Если у админа включена 2FA, ответ будет `{ "twoFactorRequired": true, "challengeId": ... }`. Завершите вход через `POST /auth/2fa/verify` (см. [03-api-contract.md](../architecture/api-contract.md) §2.3).
 
 В Swagger нажмите **Authorize** и вставьте только `accessToken`, без слова `Bearer`. Токен сохраняется между перезагрузками страницы. Access-токен живёт недолго; при `401` получите новый.
 
@@ -127,7 +127,7 @@ ADMIN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
 
 ## 4. Grafana, Prometheus, Loki
 
-Стек наблюдаемости в Compose-профиле `observability`: он не поднимается по умолчанию. Подробности запуска — [05-local-setup.md](05-local-setup.md) §8.
+Стек наблюдаемости в Compose-профиле `observability`: он не поднимается по умолчанию. Подробности запуска — [05-local-setup.md](../operations/local-setup.md) §8.
 
 ### 4.1. Включить
 
@@ -171,7 +171,7 @@ Grafana → папка **MusicAntiBlur**:
 | API down | Prometheus не получает метрики 2 мин |
 | Emails failing | за 15 мин были ошибки отправки писем |
 
-В тексте алерта есть ссылка на дашборд и на Hangfire. Правила лежат в [devops/observability/grafana/provisioning/alerting/rules.yml](../devops/observability/grafana/provisioning/alerting/rules.yml).
+В тексте алерта есть ссылка на дашборд и на Hangfire. Правила лежат в [devops/observability/grafana/provisioning/alerting/rules.yml](../../devops/observability/grafana/provisioning/alerting/rules.yml).
 
 ### 4.4. Найти все логи запроса
 
@@ -188,7 +188,7 @@ Grafana → папка **MusicAntiBlur**:
 
 ## 5. Скрипты запуска и остановки
 
-Скрипты лежат в [devops/](../devops/). Windows: `devops\start.cmd`, `devops\stop.cmd` (запускают `.ps1`). Git Bash, Linux, macOS: `bash devops/start.sh`, `bash devops/stop.sh`. Команды выполняются из корня репозитория.
+Скрипты лежат в [devops/](../../devops/). Windows: `devops\start.cmd`, `devops\stop.cmd` (запускают `.ps1`). Git Bash, Linux, macOS: `bash devops/start.sh`, `bash devops/stop.sh`. Команды выполняются из корня репозитория.
 
 ### 5.1. `start`
 
@@ -364,7 +364,7 @@ ffmpeg -f lavfi -i "sine=frequency=440:duration=2400" -b:a 320k test-95mb.mp3
 
 - Метрика `mab_quota_rejections_total` растёт при каждом отказе по квоте (Grafana → Explore → Prometheus).
 - В Postgres: `select * from user_quotas;` показывает переопределения.
-- Правила и граничные случаи квоты — [03-api-contract.md](03-api-contract.md) §5.
+- Правила и граничные случаи квоты — [03-api-contract.md](../architecture/api-contract.md) §5.
 
 ---
 

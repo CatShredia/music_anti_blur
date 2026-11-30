@@ -2,9 +2,9 @@
 
 Версия: 1.1
 Формат: JSON over HTTPS, UTF-8
-Связанные документы: [00-ai-agents.md](00-ai-agents.md), [01-product-plan.md](01-product-plan.md), [02-database-overview.md](02-database-overview.md), [04-operations.md](04-operations.md), [05-local-setup.md](05-local-setup.md)
+Связанные документы: [00-ai-agents.md](../ai-agents.md), [01-product-plan.md](../domain/product.md), [02-database-overview.md](../architecture/database.md), [04-operations.md](../operations/operations.md), [05-local-setup.md](../operations/local-setup.md)
 
-Документ нормативен для HTTP/SignalR MVP. OpenAPI/Swagger в Development (`/swagger`) — подсказка, не замена этому файлу. Аудиобайты через API не проходят.
+Обзор HTTP/SignalR. Определения маршрутов и DTO в коде и Swagger в Development (`/swagger`) отражают текущую реализацию; подробности ниже сверяйте с ними. Аудиобайты через API не проходят.
 
 ---
 
@@ -73,7 +73,7 @@ Idempotency records хранятся в PostgreSQL (`idempotency_records`). Тр
 - `POST /auth/email/verify { code }` → `204`, atomic consume. `code` — 6 цифр из письма.
 - `POST /auth/email/resend { email }` → всегда `202`; старые registration codes инвалидируются.
 
-Смена и привязка login/email после регистрации (`POST /me/identifiers/*`) — вне MVP, см. [01-product-plan.md §5.2](01-product-plan.md).
+В API присутствуют `POST /me/identifiers/email` и `POST /me/identifiers/email/confirm`; доступность этого сценария в клиенте следует проверять отдельно.
 
 ### 2.2. Сессии и reset
 
@@ -299,7 +299,7 @@ Local:
 }
 ```
 
-`auto` source = Local → active Ready Private → Catalog. Для явного недоступного source используется тот же безопасный fallback и `fallbackReason`: `local_unavailable`, `private_not_ready` или `catalog_unavailable`; UI обязан показать его. Quality = `aac_256` → `aac_128`; при понижении ответ содержит `qualityFallbackFrom`. `src` только явно и после stream eligibility. В **продукте** URL — Yandex CDN secure token, не S3 SigV4 GET. Локально (`Storage__UseCdn=false`) URL — S3 presigned GET на MinIO; поле **`delivery` всё равно `cdn`** (discriminated union remote vs `local`). Host в подписи берётся из `Host` запроса к API, см. [05-local-setup.md](05-local-setup.md). ACL проверяется до owner-aware cache lookup. Flutter re-resolve до expiry или один раз после 401/403 и продолжает Range с сохранённой позиции.
+`auto` source = Local → active Ready Private → Catalog. Для явного недоступного source используется тот же безопасный fallback и `fallbackReason`: `local_unavailable`, `private_not_ready` или `catalog_unavailable`; UI обязан показать его. Quality = `aac_256` → `aac_128`; при понижении ответ содержит `qualityFallbackFrom`. `src` только явно и после stream eligibility. В **продукте** URL — Yandex CDN secure token, не S3 SigV4 GET. Локально (`Storage__UseCdn=false`) URL — S3 presigned GET на MinIO; поле **`delivery` всё равно `cdn`** (discriminated union remote vs `local`). Host в подписи берётся из `Host` запроса к API, см. [05-local-setup.md](../operations/local-setup.md). ACL проверяется до owner-aware cache lookup. Flutter re-resolve до expiry или один раз после 401/403 и продолжает Range с сохранённой позиции.
 
 Если Local недоступен, active Ready Private отсутствует и Catalog не имеет подходящей Ready-рендиции, endpoint возвращает `422 source_unavailable` с безопасными полями `{ localAvailable, privateReady, catalogReady }`, без bucket keys.
 
@@ -396,7 +396,7 @@ Admin catalog использует идентичные routes/DTO под рол
 
 `POST /api/v1/client-errors` (без авторизации; токен, если есть, даёт `UserId` в логе) → `202`. Тело: `{ app: "app"|"admin", source: "flutter"|"platform"|"zone"|"widget", message, stack?, platform?, route?, requestId? }`. Пустой `message` → `400 validation_failed`. Сервер обрезает `message` до 1000 символов, `stack` до 8000, остальные поля до 200, маскирует токены (`Bearer`, `access_token=` и т. п.), неизвестные `app`/`source` пишет как `unknown`. Отчёт уходит в лог уровня Warning (категория `MusicAntiBlur.ClientErrors`) и в метрику `mab_client_errors_total{app,source}`.
 
-Клиент (приложение и админка, [error_reporter.dart](../src/mobile/lib/errors/error_reporter.dart)) шлёт непойманные исключения Flutter и платформы. Ожидаемые ошибки API (нет сети, 4xx) не отправляются, 5xx отправляются с `requestId`. Одинаковая ошибка уходит не чаще раза в минуту, не больше 20 отчётов за сессию. Пользователь видит тост с понятным текстом ([error_text.dart](../src/mobile/lib/errors/error_text.dart)); для кода ошибки, неизвестного клиенту, текст выбирается по HTTP-статусу. Вместо красного экрана ошибки сборки виджета показывается заглушка «Не удалось показать этот блок».
+Клиент (приложение и админка, [error_reporter.dart](../../src/mobile/lib/errors/error_reporter.dart)) шлёт непойманные исключения Flutter и платформы. Ожидаемые ошибки API (нет сети, 4xx) не отправляются, 5xx отправляются с `requestId`. Одинаковая ошибка уходит не чаще раза в минуту, не больше 20 отчётов за сессию. Пользователь видит тост с понятным текстом ([error_text.dart](../../src/mobile/lib/errors/error_text.dart)); для кода ошибки, неизвестного клиенту, текст выбирается по HTTP-статусу. Вместо красного экрана ошибки сборки виджета показывается заглушка «Не удалось показать этот блок».
 
 ## 7. Rate limits
 
@@ -426,4 +426,4 @@ Admin catalog использует идентичные routes/DTO под рол
 
 В **Development** лимиты initiate (`admin-import` и `private-import`) не применяются — иначе `seed-local-music` упирается в 10/час. Остальные лимиты действуют.
 
-При отказе Redis auth/upload/admin/private URL, создание/claim writer session и `PUT /playback-state` fail closed с `503 dependency_unavailable`. `GET /playback-state` и catalog read могут работать degraded. Breaking changes контракта требуют новой API version. CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) сейчас: `dotnet build`/`test` и `flutter analyze`/`test`; **OpenAPI diff в CI нет**.
+При отказе Redis auth/upload/admin/private URL, создание/claim writer session и `PUT /playback-state` fail closed с `503 dependency_unavailable`. `GET /playback-state` и catalog read могут работать degraded. Breaking changes контракта требуют новой API version. CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) сейчас: `dotnet build`/`test` и `flutter analyze`/`test`; **OpenAPI diff в CI нет**.

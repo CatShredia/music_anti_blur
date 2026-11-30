@@ -1,7 +1,7 @@
 # Music Anti Blur — эксплуатационный контракт
 
 Версия: 1.1
-Связанные документы: [00-ai-agents.md](00-ai-agents.md), [01-product-plan.md](01-product-plan.md), [02-database-overview.md](02-database-overview.md), [03-api-contract.md](03-api-contract.md). Локальный стек — [05-local-setup.md](05-local-setup.md).
+Связанные документы: [00-ai-agents.md](../ai-agents.md), [01-product-plan.md](../domain/product.md), [02-database-overview.md](../architecture/database.md), [03-api-contract.md](../architecture/api-contract.md). Локальный стек — [05-local-setup.md](../operations/local-setup.md).
 
 Документ фиксирует минимальные production-инварианты MVP. Конкретный провайдер мониторинга/backup может измениться, семантика проверок и восстановления — нет.
 
@@ -72,7 +72,7 @@ Sweeper каждые 5 минут:
 
 ### 4.2. Playback
 
-- API выдаёт Yandex CDN secure-token URL TTL 10 минут, не S3 SigV4 URL. Локально (`Storage__UseCdn=false`) — S3 presigned GET; JSON-поле `delivery` остаётся `cdn`, см. [03-api-contract.md](03-api-contract.md) §4 и [05-local-setup.md](05-local-setup.md).
+- API выдаёт Yandex CDN secure-token URL TTL 10 минут, не S3 SigV4 URL. Локально (`Storage__UseCdn=false`) — S3 presigned GET; JSON-поле `delivery` остаётся `cdn`, см. [03-api-contract.md](../architecture/api-contract.md) §4 и [05-local-setup.md](../operations/local-setup.md).
 - CDN валидирует token до cache lookup; unsigned request и token другого path отклоняются.
 - Cache identity — object path/generation, auth query не создаёт публичный bypass. Origin принимает чтение только от настроенного CDN.
 - Проверяются GET, HEAD, `Range: bytes=...`, 206/416, seek, token expiry и clock skew.
@@ -144,13 +144,13 @@ OpenTelemetry trace связывает HTTP initiate/complete → Hangfire job �
 
 ### 6.1. Реализация
 
-- Логи: Serilog ([ObservabilitySetup.cs](../src/api/MusicAntiBlur.Api/Observability/ObservabilitySetup.cs)). Development — читаемая консоль, остальные окружения — compact JSON. При заданном `Loki__Url` логи дублируются в Loki с метками `app=musicantiblur-api`, `env`, `level`.
-- Поля в каждой строке: `RequestId` ([RequestIdMiddleware.cs](../src/api/MusicAntiBlur.Api/Http/RequestIdMiddleware.cs)), `UserId` для авторизованных запросов. Hangfire-задача получает `RequestId` запроса, который её поставил, плюс `JobId` и `JobName` ([HangfireLogContextFilter.cs](../src/api/MusicAntiBlur.Api/Observability/HangfireLogContextFilter.cs)).
-- Итоговая строка запроса: метод, путь, шаблон маршрута, статус, длительность. Query пишется с маскировкой `access_token`, `token`, `code`, `password`, `X-Amz-*` ([LogRedaction.cs](../src/api/MusicAntiBlur.Api/Observability/LogRedaction.cs)).
+- Логи: Serilog ([ObservabilitySetup.cs](../../src/api/MusicAntiBlur.Api/Observability/ObservabilitySetup.cs)). Development — читаемая консоль, остальные окружения — compact JSON. При заданном `Loki__Url` логи дублируются в Loki с метками `app=musicantiblur-api`, `env`, `level`.
+- Поля в каждой строке: `RequestId` ([RequestIdMiddleware.cs](../../src/api/MusicAntiBlur.Api/Http/RequestIdMiddleware.cs)), `UserId` для авторизованных запросов. Hangfire-задача получает `RequestId` запроса, который её поставил, плюс `JobId` и `JobName` ([HangfireLogContextFilter.cs](../../src/api/MusicAntiBlur.Api/Observability/HangfireLogContextFilter.cs)).
+- Итоговая строка запроса: метод, путь, шаблон маршрута, статус, длительность. Query пишется с маскировкой `access_token`, `token`, `code`, `password`, `X-Amz-*` ([LogRedaction.cs](../../src/api/MusicAntiBlur.Api/Observability/LogRedaction.cs)).
 - Метрики: OpenTelemetry → `/metrics` (Prometheus). С `Metrics__ScrapeToken` эндпоинт требует `Authorization: Bearer <token>`; без токена открыт только в Development, иначе 404.
-- Свои метрики ([AppMetrics.cs](../src/api/MusicAntiBlur.Api/Observability/AppMetrics.cs)): `mab_transcode_jobs_total{kind,result}`, `mab_transcode_duration_seconds`, `mab_uploads_total{kind,result}`, `mab_emails_total{type,result}`, `mab_signalr_connections`, `mab_playback_url_issued_total{source}`, `mab_rate_limited_total{scope}`, `mab_client_errors_total{app,source}`, `mab_hangfire_jobs{state}`.
-- Ошибки клиентов: `POST /api/v1/client-errors` пишет Warning с категорией `MusicAntiBlur.ClientErrors`; в Loki — `{app="musicantiblur-api"} |= "Client error"`. Контракт — [03-api-contract.md](03-api-contract.md#61-отчёты-клиента-об-ошибках).
-- Алерты (Grafana Alerting, письмо на `ALERT_EMAIL_TO`): transcode failed, рост failed в Hangfire, 5xx > 5 % за 5 мин, p95 > 2 с за 10 мин, API недоступен 2 мин, ошибки SMTP. Правила — [rules.yml](../devops/observability/grafana/provisioning/alerting/rules.yml).
+- Свои метрики ([AppMetrics.cs](../../src/api/MusicAntiBlur.Api/Observability/AppMetrics.cs)): `mab_transcode_jobs_total{kind,result}`, `mab_transcode_duration_seconds`, `mab_uploads_total{kind,result}`, `mab_emails_total{type,result}`, `mab_signalr_connections`, `mab_playback_url_issued_total{source}`, `mab_rate_limited_total{scope}`, `mab_client_errors_total{app,source}`, `mab_hangfire_jobs{state}`.
+- Ошибки клиентов: `POST /api/v1/client-errors` пишет Warning с категорией `MusicAntiBlur.ClientErrors`; в Loki — `{app="musicantiblur-api"} |= "Client error"`. Контракт — [03-api-contract.md](../architecture/api-contract.md#61-отчёты-клиента-об-ошибках).
+- Алерты (Grafana Alerting, письмо на `ALERT_EMAIL_TO`): transcode failed, рост failed в Hangfire, 5xx > 5 % за 5 мин, p95 > 2 с за 10 мин, API недоступен 2 мин, ошибки SMTP. Правила — [rules.yml](../../devops/observability/grafana/provisioning/alerting/rules.yml).
 
 ---
 
@@ -176,7 +176,7 @@ Backup считается успешным только после провер�
 ## 8. Deployment и migrations
 
 - Версии runtime, NuGet/Dart dependencies, PostgreSQL image и FFmpeg pin.
-- EF migration запускается отдельным one-shot step до включения новой версии, не каждым API replica. Локальный `dotnet run` / `start` сейчас вызывает `MigrateAsync` при старте процесса — [05-local-setup.md](05-local-setup.md).
+- EF migration запускается отдельным one-shot step до включения новой версии, не каждым API replica. Локальный `dotnet run` / `start` сейчас вызывает `MigrateAsync` при старте процесса — [05-local-setup.md](../operations/local-setup.md).
 - Изменения schema — expand/contract: сначала совместимые nullable/new fields/index concurrently где возможно, затем код, backfill, и только позже удаление старого.
 - Перед остановкой instance: снять readiness, прекратить новые jobs, дать active HTTP/SignalR завершиться, выполнить Hangfire drain до 30 секунд; незавершённые jobs восстанавливаются lease/retry.
 - Rollback приложения не откатывает destructive migration. Для несовместимой schema deployment блокируется.

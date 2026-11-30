@@ -1,8 +1,8 @@
 # Music Anti Blur — локальный запуск стека
 
-Связанные документы: [00-ai-agents.md](00-ai-agents.md), [01-product-plan.md](01-product-plan.md), [02-database-overview.md](02-database-overview.md), [03-api-contract.md](03-api-contract.md), [04-operations.md](04-operations.md). Секреты — корневой `.env` (в git не коммитить). Локальный бакет — MinIO в Compose; Yandex Object Storage / CDN — [devops/yandex-storage-cdn.md](../devops/yandex-storage-cdn.md).
+Связанные документы: [00-ai-agents.md](../ai-agents.md), [01-product-plan.md](../domain/product.md), [02-database-overview.md](../architecture/database.md), [03-api-contract.md](../architecture/api-contract.md), [04-operations.md](../operations/operations.md). Секреты — корневой `.env` (в git не коммитить). Локальный бакет — MinIO в Compose; Yandex Object Storage / CDN — [devops/yandex-storage-cdn.md](../../devops/yandex-storage-cdn.md).
 
-Production-инварианты (health, backup, deploy) — [04-operations.md](04-operations.md). Этот файл — как поднять стек на машине разработчика.
+Production-инварианты (health, backup, deploy) — [04-operations.md](../operations/operations.md). Этот файл — как поднять стек на машине разработчика.
 
 ---
 
@@ -18,7 +18,7 @@ Production-инварианты (health, backup, deploy) — [04-operations.md](
 | Flutter | хост | `flutter run` (устройство выбирается) |
 | Prometheus / Loki / Grafana | Compose, профиль `observability` | http://localhost:9090 / `3100` / http://localhost:3000 |
 
-API **не** стримит аудиобайты. Playback URL — S3 presigned GET в MinIO (`Storage__UseCdn=false`). Поле JSON `delivery` остаётся `cdn` (ветка remote HTTP), как в [03-api-contract.md](03-api-contract.md). Host внутри подписи берётся из запроса к API (`Host`): эмулятор Android → `http://10.0.2.2:9000`, Windows/Chrome → `127.0.0.1:9000`. Явный `Storage__PresignEndpoint` перекрывает это. Не подменяйте hostname у уже подписанного URL на клиенте — сломается SigV4.
+API **не** стримит аудиобайты. Playback URL — S3 presigned GET в MinIO (`Storage__UseCdn=false`). Поле JSON `delivery` остаётся `cdn` (ветка remote HTTP), как в [03-api-contract.md](../architecture/api-contract.md). Host внутри подписи берётся из запроса к API (`Host`): эмулятор Android → `http://10.0.2.2:9000`, Windows/Chrome → `127.0.0.1:9000`. Явный `Storage__PresignEndpoint` перекрывает это. Не подменяйте hostname у уже подписанного URL на клиенте — сломается SigV4.
 
 ---
 
@@ -47,8 +47,8 @@ API **не** стримит аудиобайты. Playback URL — S3 presigned 
 
 1. **Язык** — RU (Enter) / EN. Все следующие подсказки на выбранном языке.
 2. **`.env`** — если файла нет или он пуст:
-   - [`.env.local.example`](../.env.local.example) — копируем и продолжаем (локальные дефолты, Postgres 5433);
-   - [`.env.example`](../.env.example) — копируем и **выходим**: заполните секреты/порты и запустите `start` снова;
+   - [`.env.local.example`](../../.env.local.example) — копируем и продолжаем (локальные дефолты, Postgres 5433);
+   - [`.env.example`](../../.env.example) — копируем и **выходим**: заполните секреты/порты и запустите `start` снова;
    - отмена — выход без старта.
 3. **Тип** — локальная (Enter) / публикация.
    - **Публикация** — только Compose + Production API (`dotnet publish`). Без Flutter, без seed, без меню устройств.
@@ -130,9 +130,9 @@ dotnet run --project src/api/MusicAntiBlur.Api
 | Deps | http://localhost:5080/health/deps (Redis, SMTP, Hangfire, S3; без отдельной auth) |
 | Hangfire | http://localhost:5080/hangfire — Basic `admin` / `admin-local-only` |
 
-Production live/ready — цель в [04-operations.md](04-operations.md) §5, в коде пока не разведены.
+Production live/ready — цель в [04-operations.md](../operations/operations.md) §5, в коде пока не разведены.
 
-Миграции применяются при старте API (`MigrateAsync`). В production цель — отдельный one-shot до трафика, см. [04-operations.md](04-operations.md) §8.
+Миграции применяются при старте API (`MigrateAsync`). В production цель — отдельный one-shot до трафика, см. [04-operations.md](../operations/operations.md) §8.
 
 Sandbox admin (Development): login `admin`, password `AdminPassword123`. Сырой пароль только здесь и в `.env`, не в таблицах БД.
 
@@ -193,7 +193,7 @@ flutter run -d chrome -t lib/main_admin.dart --web-port 8090
 
 Ссылки на треки, альбомы и плейлисты: в приложении — `musicantiblur://app/{track|album|playlist}/{id}` (intent-filter с host `app` в `AndroidManifest.xml`), в вебе и из буфера — `https://{api}/s/{type}/{id}` (приложение превращает её в `/{type}/{id}`). До входа ссылка запоминается и открывается после авторизации (в том числе после 2FA). `GET /s/{type}/{id}` отдаёт страницу с превью; внешний адрес задаётся `Sharing__PublicBaseUrl`. Лимиты плейлистов — `Library__MaxPlaylists` (100) и `Library__MaxTracksPerPlaylist` (1000).
 
-Нужна роль `admin` (локально `admin` / `AdminPassword123`). Локально CORS открыт для loopback, а MinIO отвечает на PUT частей из браузера с `ETag` (`MINIO_API_CORS_ALLOW_ORIGIN=*`). Для внешнего API задайте `Cors__AllowedOrigins`, для реального S3 — CORS бакета (см. [devops/yandex-storage-cdn.md](../devops/yandex-storage-cdn.md)). Подробности — [06-admin-and-operations.md](06-admin-and-operations.md) §9.
+Нужна роль `admin` (локально `admin` / `AdminPassword123`). Локально CORS открыт для loopback, а MinIO отвечает на PUT частей из браузера с `ETag` (`MINIO_API_CORS_ALLOW_ORIGIN=*`). Для внешнего API задайте `Cors__AllowedOrigins`, для реального S3 — CORS бакета (см. [devops/yandex-storage-cdn.md](../../devops/yandex-storage-cdn.md)). Подробности — [06-admin-and-operations.md](../operations/administration.md) §9.
 
 Тот же `API_BASE_URL` нужен, чтобы плеер ходил в API по LAN; signed MinIO URL берёт hostname из `Host` запроса к API.
 
@@ -209,18 +209,18 @@ flutter run -d chrome -t lib/main_admin.dart --web-port 8090
 
 Два клиента одного user (в wizard: два слота, например Chrome + эмулятор / USB): у каждого свой `deviceId` в secure storage. Play на A обновляет now playing на B без автозвука (SignalR `PlaybackSnapshot`). **Играть здесь** на B забирает writer; A глушит звук. Play/pause на ведомом недоступны — нет remote-control. Список «Это устройство / Другое устройство» — presence. Local-файл живёт только на том устройстве, где выбран picker: на B без файла «Играть здесь» берёт **ваш** private Ready или каталог и показывает «Локальный файл на другом устройстве». Chrome/Windows годится как второй экран now playing; браузер не продукт MVP.
 
-Норматив sync: [03-api-contract.md](03-api-contract.md) §6.
+Норматив sync: [03-api-contract.md](../architecture/api-contract.md) §6.
 
 ---
 
 ## 7. CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) на ветке `develop`: push и pull request.
+GitHub Actions ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) на ветке `develop`: push и pull request.
 
 - API: `dotnet restore`, `dotnet build -c Release` и `dotnet test` проекта `src/api/MusicAntiBlur.Api.Tests`
 - Flutter: `flutter pub get`, `flutter analyze --fatal-infos`, `flutter test` в `src/mobile`, сборка веб-админки `flutter build web -t lib/main_admin.dart`
 
-- Migrations: Postgres в service container, `dotnet ef migrations has-pending-model-changes` (модель совпадает с миграциями) и `dotnet ef database update` на пустую БД. `dotnet-ef` берётся из [dotnet-tools.json](../dotnet-tools.json) (`dotnet tool restore`).
+- Migrations: Postgres в service container, `dotnet ef migrations has-pending-model-changes` (модель совпадает с миграциями) и `dotnet ef database update` на пустую БД. `dotnet-ef` берётся из [dotnet-tools.json](../../dotnet-tools.json) (`dotnet tool restore`).
 - APK: `flutter build apk --release` после зелёного Flutter, только на push; файл — артефакт `app-release-apk`.
 - Покрытие API и Flutter — артефакты `coverage-api`, `coverage-flutter` (без порога).
 

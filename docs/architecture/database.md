@@ -3,7 +3,7 @@
 Версия: 1.3
 СУБД: **PostgreSQL 16**  
 ORM: Entity Framework Core (миграции — единственный способ менять схему)  
-Связанные документы: [00-ai-agents.md](00-ai-agents.md), [01-product-plan.md](01-product-plan.md), [03-api-contract.md](03-api-contract.md), [04-operations.md](04-operations.md), [05-local-setup.md](05-local-setup.md).
+Связанные документы: [00-ai-agents.md](../ai-agents.md), [01-product-plan.md](../domain/product.md), [03-api-contract.md](../architecture/api-contract.md), [04-operations.md](../operations/operations.md), [05-local-setup.md](../operations/local-setup.md).
 
 Аудиофайлы в PostgreSQL **не хранятся**. В таблицах только метаданные и ключи объектов в Object Storage (прод — Yandex, локально MinIO).
 
@@ -11,7 +11,7 @@ ORM: Entity Framework Core (миграции — единственный спо
 
 ## 1. Зачем этот документ
 
-Зафиксировать целевую схему MVP так, чтобы по нему можно было написать EF-модели и миграции без догадок: таблицы, поля, типы, ключи, индексы, каскады, что **не** кладём в Postgres.
+Описать структуру данных. Фактическая схема определяется EF-моделью и миграциями; приведённый ниже DDL — исторический ориентир, а не полное представление текущей модели.
 
 Имена таблиц и колонок — `snake_case`. В C# — PascalCase, маппинг через Npgsql snake_case naming или явные `[Column]`.
 
@@ -66,7 +66,7 @@ flowchart LR
 | Login challenge 2FA, черновик TOTP, последний принятый шаг TOTP | Redis, TTL 5–10 минут |
 | Журнал входов | PostgreSQL `login_events`, 90 дней |
 | Переопределение квоты приватных загрузок | PostgreSQL `user_quotas` |
-| ListenEvent, reco, пользовательские плейлисты (kind=`user`) | post-MVP |
+| Пользовательские плейлисты | PostgreSQL `playlists` (kind=`user`), `playlist_tracks` |
 
 ---
 
@@ -76,7 +76,7 @@ flowchart LR
 |---|---|
 | PK | `uuid`, default `gen_random_uuid()` |
 | Время | `timestamptz`, API пишет **UTC** |
-| Мягкое удаление | нет в MVP; удаление — hard delete + каскад по таблице ниже |
+| Мягкое удаление | `artists`, `albums`, `tracks` имеют `deleted_at` и фильтр активных записей; предусмотрены восстановление и окончательное удаление |
 | Enum в БД | `text` + `CHECK (...)`. Не PostgreSQL ENUM (больнее мигрировать в EF) |
 | Деньги/секреты | пароль и токены — только хеш (`text`). Сырой JWT/пароль не писать |
 | Email | `lower(btrim(email))`; CHECK и unique index на `lower(email)` |
@@ -1122,12 +1122,12 @@ WHERE user_id = :currentUserId AND track_id = :trackId;
 
 ## 12. Seed (Development)
 
-- 1× `users`: `role = admin`, идентификатор из env ([05-local-setup.md](05-local-setup.md)).
+- 1× `users`: `role = admin`, идентификатор из env ([05-local-setup.md](../operations/local-setup.md)).
 - 1× `user_settings` для него.
 - Фейковый каталог: `CatalogSeeder` пишет artists/albums/tracks с префиксом **`[SEED DATA]`** и фиксированными GUID. В Production / режиме `deploy` сидер не запускается.
 - Рендиции **не** создаёт CatalogSeeder. Ready `track_renditions` появляются после admin multipart + Hangfire: `devops/seed-local-music` (папка `no_commit/music`) или `upload-catalog-source.ps1`.
 
-Пароль admin — только хеш. Сырой пароль — [05-local-setup.md](05-local-setup.md), не таблица.
+Пароль admin — только хеш. Сырой пароль — [05-local-setup.md](../operations/local-setup.md), не таблица.
 
 ---
 
@@ -1167,7 +1167,7 @@ WHERE user_id = :currentUserId AND track_id = :trackId;
 
 ---
 
-## 16. Целевой DDL (ориентир)
+## 16. Исторический DDL (ориентир, не применять как текущую схему)
 
 Ниже — целевое состояние, не копировать вместо миграций EF. Для ревью и DBA.
 
