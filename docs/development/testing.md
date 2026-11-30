@@ -20,7 +20,7 @@ flutter test
 flutter build web -t lib/main_admin.dart --output build/web_admin
 ```
 
-CI собирает подписанный release APK после успешной Flutter-задачи при push. Локальная настройка и необходимые секреты CI описаны в [инструкции по подписи](android-release-signing.md).
+CI также собирает release APK после успешной Flutter-задачи при push. Текущая конфигурация Android подписывает release debug-ключом: учитывайте это при передаче сборки.
 
 ## Миграции
 

@@ -123,42 +123,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - name: Configure release signing
-        env:
-          MAB_KEYSTORE_BASE64: ${{ secrets.MAB_ANDROID_KEYSTORE_BASE64 }}
-          MAB_STORE_PASSWORD: ${{ secrets.MAB_ANDROID_STORE_PASSWORD }}
-          MAB_KEY_PASSWORD: ${{ secrets.MAB_ANDROID_KEY_PASSWORD }}
-          MAB_KEY_ALIAS: ${{ secrets.MAB_ANDROID_KEY_ALIAS }}
-        run: |
-          python3 - <<'PY'
-          import base64
-          import os
-          from pathlib import Path
-
-          names = ("MAB_KEYSTORE_BASE64", "MAB_STORE_PASSWORD", "MAB_KEY_PASSWORD", "MAB_KEY_ALIAS")
-          if any(not os.environ.get(name) for name in names):
-              raise SystemExit("Android release signing secrets are missing.")
-          key = Path(os.environ["RUNNER_TEMP"]) / "music-anti-blur-release.jks"
-          key.write_bytes(base64.b64decode(os.environ["MAB_KEYSTORE_BASE64"], validate=True))
-          key.chmod(0o600)
-          props = Path("android/key.properties")
-          props.write_text(
-              f"storeFile={key}\n"
-              f"storePassword={os.environ['MAB_STORE_PASSWORD']}\n"
-              f"keyPassword={os.environ['MAB_KEY_PASSWORD']}\n"
-              f"keyAlias={os.environ['MAB_KEY_ALIAS']}\n",
-              encoding="utf-8",
-          )
-          props.chmod(0o600)
-          PY
-      - run: flutter build apk --release --dart-define=API_BASE_URL=http://127.0.0.1:5080
-      - name: Verify APK signature
-        run: |
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose build/app/outputs/flutter-apk/app-release.apk
+      - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: src/mobile/build/app/outputs/flutter-apk/app-release.apk
-      - name: Remove release signing files
-        if: always()
-        run: rm -f android/key.properties "$RUNNER_TEMP/music-anti-blur-release.jks"
