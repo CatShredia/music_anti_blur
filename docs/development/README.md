@@ -4,6 +4,7 @@
 
 - [Автоматические и ручные проверки](testing.md).
 - [Чек-лист демонстрации](demo-checklist.md).
+- [Подпись Android release](android-release-signing.md).
 - [Локальный запуск](../operations/local-setup.md).
 - [Обзор архитектуры](../architecture/overview.md).
 - [Правила для ИИ-агентов](../ai-agents.md).
