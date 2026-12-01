@@ -29,8 +29,6 @@
 
 ## Архитектура
 
-![Диаграмма компонентов Music Anti Blur](docs/diagrams/components-architecture.png)
-
 - **Клиент:** Flutter, `just_audio`, `audio_service`, SignalR.
 - **Сервер:** ASP.NET Core, Entity Framework Core, PostgreSQL и Redis.
 - **Аудио:** S3-совместимое хранилище, multipart-загрузка по подписанным URL, фоновая обработка через Hangfire и FFmpeg.
