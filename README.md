@@ -1,54 +1,106 @@
 # Music Anti Blur
 
-Стриминг с каталогом на сервере. Пользователь может подменить каталожный трек **своим** файлом (локально и/или приватной копией в Object Storage) и выбрать источник: `auto` | `catalog` | `local` | `private`.
+Музыкальный плеер с серверным каталогом, в котором можно заменить каталожный трек своей версией. Пользователь привязывает аудиофайл на устройстве или загружает его приватную копию на сервер и выбирает источник воспроизведения.
 
-Клиент MVP — **Flutter**. API — **ASP.NET Core**. Аудиобайты API не принимает и не стримит.
+Проект объединяет Flutter-клиент, веб-админку и API на ASP.NET Core. Аудиофайлы передаются напрямую в объектное хранилище, а состояние плеера синхронизируется между устройствами через SignalR.
 
-## Запуск из корня
+![Поиск и воспроизведение](docs/images/search-playback.gif)
 
-Команды выполняются в корне репозитория. После `start` и `stop` терминал остаётся в той же папке.
+## Возможности
 
-Windows:
+- Каталог исполнителей, альбомов и треков, поиск и жанры.
+- Воспроизведение, очередь, выбор качества и управление плеером.
+- Локальная подмена каталожного трека и отдельная загрузка приватной копии на сервер.
+- Лайки, пользовательские плейлисты, сохранённая библиотека и ссылки на материалы.
+- Передача состояния воспроизведения между устройствами одного аккаунта.
+- Регистрация и вход, подтверждение email, двухфакторная аутентификация и журнал входов.
+- Веб-админка для управления каталогом, импортом, пользователями и журналом действий.
 
-```text
-devops\start.cmd
-devops\stop.cmd
-```
+### Источники воспроизведения
 
-Linux и macOS:
+| Источник  | Как работает                                                                     |
+| --------- | -------------------------------------------------------------------------------- |
+| `auto`    | Выбирает доступный локальный файл, затем готовую приватную копию, затем каталог. |
+| `catalog` | Воспроизводит версию из серверного каталога.                                     |
+| `local`   | Предпочитает файл, привязанный на текущем устройстве.                            |
+| `private` | Предпочитает приватную серверную копию пользователя.                             |
 
-```bash
-bash devops/start.sh
-bash devops/stop.sh
-```
+Локальный файл не переносится на другие устройства автоматически. Приватная загрузка выполняется отдельно; она не изменяет общий каталог.
 
-Подробности wizard, MailHog и Flutter — [docs/05-local-setup.md](docs/05-local-setup.md).
+## Архитектура
 
-## Документация
+![Диаграмма компонентов Music Anti Blur](docs/diagrams/components-architecture.png)
 
-Перед работой агентам: [docs/00-ai-agents.md](docs/00-ai-agents.md). Если документ и код расходятся — побеждает `docs/`.
+- **Клиент:** Flutter, `just_audio`, `audio_service`, SignalR.
+- **Сервер:** ASP.NET Core, Entity Framework Core, PostgreSQL и Redis.
+- **Аудио:** S3-совместимое хранилище, multipart-загрузка по подписанным URL, фоновая обработка через Hangfire и FFmpeg.
+- **Локальная инфраструктура:** Docker Compose, MinIO и MailHog. Для наблюдаемости предусмотрены Prometheus, Loki и Grafana.
 
-| Файл | Содержание |
-|---|---|
-| [docs/00-ai-agents.md](docs/00-ai-agents.md) | Карта репозитория, стек, правила для агентов |
-| [docs/01-product-plan.md](docs/01-product-plan.md) | Скоуп MVP, стек, auth, плеер, подмена, SignalR |
-| [docs/02-database-overview.md](docs/02-database-overview.md) | Схема Postgres |
-| [docs/03-api-contract.md](docs/03-api-contract.md) | HTTP / SignalR, ошибки, rate limits |
-| [docs/04-operations.md](docs/04-operations.md) | FFmpeg, jobs, CDN/S3, health, backup, deploy |
-| [docs/05-local-setup.md](docs/05-local-setup.md) | Локальный запуск стека |
-| [docs/06-admin-and-operations.md](docs/06-admin-and-operations.md) | Админ-API, Hangfire, Grafana, скрипты запуска, проверка квот |
+API управляет загрузками и выдаёт ссылки для воспроизведения; аудиобайты через него не проксируются. Локально используется MinIO. Конфигурация также предусматривает Yandex Object Storage и CDN; это не означает, что публичный сервер уже развёрнут.
 
-## Репозиторий
+Подробнее: [архитектура](docs/architecture/overview.md), [API](docs/architecture/api-contract.md), [база данных](docs/architecture/database.md) и [диаграммы](docs/diagrams/).
 
-| Путь | Зачем |
-|---|---|
-| [docs/05-local-setup.md](docs/05-local-setup.md) | Как поднять Compose, API и Flutter |
-| [docker-compose.yml](docker-compose.yml) | Postgres, Redis, MailHog, MinIO; профиль `observability` — Prometheus, Loki, Grafana |
-| [.env.local.example](.env.local.example) | Шаблон секретов для локалки (копировать в `.env`) |
-| [.env.example](.env.example) | Имена переменных окружения |
-| [devops/](devops/) | `start` / `stop`, seed, upload в каталог |
-| [devops/yandex-storage-cdn.md](devops/yandex-storage-cdn.md) | Локальный MinIO и (позже) Yandex |
-| [src/api/](src/api/) | ASP.NET Core (.NET 10) |
-| [src/mobile/](src/mobile/) | Flutter-клиент |
-| [devops/observability/](devops/observability/) | Конфиги Prometheus, Loki, дашборды и алерты Grafana |
-| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI для `develop` и `main`: тесты, миграции, APK |
+## Локальный запуск
+
+Потребуются Docker с запущенным daemon, .NET 10 SDK, Flutter, FFmpeg и ffprobe. Для Android — устройство или эмулятор с настроенным Android SDK. В CI используется Flutter 3.47.7.
+
+1. Склонируйте репозиторий и перейдите в его корень:
+
+   ```bash
+   git clone https://github.com/CatShredia/music_anti_blur.git
+   cd music_anti_blur
+   ```
+
+2. Запустите Docker Desktop, затем стартовый скрипт:
+
+   **Windows**
+
+   ```powershell
+   devops\start.cmd
+   ```
+
+   **Linux / macOS**
+
+   ```bash
+   bash devops/start.sh
+   ```
+
+3. В мастере выберите локальную конфигурацию, при первом запуске создайте `.env` из `.env.local.example` и укажите устройство для Flutter. Файл `.env` содержит локальные настройки и не попадает в Git.
+4. Для прослушивания добавьте собственные разрешённые аудиофайлы в `no_commit/music` и выполните импорт, предложенный скриптом, либо загрузите их через админку. Тестовые записи каталога сами по себе не содержат аудио.
+
+Остановка: `devops\stop.cmd` в Windows или `bash devops/stop.sh` в Linux / macOS. Обычная остановка сохраняет данные контейнеров.
+
+Порты, запуск вручную, подключение телефона и устранение проблем описаны в [инструкции по локальному запуску](docs/operations/local-setup.md). Готовые APK и инструкции, если опубликованы, находятся в разделе [Releases](https://github.com/CatShredia/music_anti_blur/releases). APK для демонстрации по USB требует запущенного сервера и `adb reverse`.
+
+## Проверки и документация
+
+GitHub Actions выполняет сборку и тесты API, проверку миграций PostgreSQL, анализ и тесты Flutter, сборку веб-админки и подписанного APK. Команды для локальной проверки: [docs/development/testing.md](docs/development/testing.md).
+
+| Раздел                                                 | Содержание                                       |
+| ------------------------------------------------------ | ------------------------------------------------ |
+| [Описание продукта](docs/domain/product.md)            | Возможности и источники воспроизведения.         |
+| [Сценарии использования](docs/domain/use-cases.md)     | Основные действия пользователя и администратора. |
+| [Архитектура](docs/architecture/overview.md)           | Компоненты и основные потоки данных.             |
+| [Локальный запуск](docs/operations/local-setup.md)     | Настройка окружения и запуск приложения.         |
+| [Администрирование](docs/operations/administration.md) | Каталог, инструменты и наблюдаемость.            |
+| [Вся документация](docs/README.md)                     | Навигация по разделам проекта.                   |
+
+## Лицензия
+
+[MIT](LICENSE)
+
+Музыка, использованная для демонстрации:
+
+- HoliznaCC0 — Waves Of Nostalgia 2
+  https://freemusicarchive.org/music/holiznacc0/waves-of-nostalgia-2
+  Лицензия: CC0 1.0
+
+- Zane Little — Electronic Outlaw
+  https://freemusicarchive.org/index.php/music/zane-little/digital-cocktail/electronic-outlaw/
+  Лицензия: CC0 1.0
+
+- Play House — Garden
+  https://freemusicarchive.org/index.php/music/play-house/music/garden-3/
+  Лицензия: CC0 1.0
+
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
